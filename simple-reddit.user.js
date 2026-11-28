@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      3.4
+// @version      3.5
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Hide home/popular/all; subreddits, posts, search, and user pages allowed; compact title-only feeds; fresh ZenQuotes quote on homepage; muted images, capped feeds, session timer
@@ -28,7 +28,7 @@
 
         // Links shown under the quote on the homepage
         homeLinks: [
-            { label: "News", url: "https://news.grahamhagenah.com" },
+            { label: "Read the news instead →", url: "https://news.grahamhagenah.com" },
         ],
     };
 
@@ -48,7 +48,7 @@
     const style = document.createElement("style");
     style.textContent = `
         body {
-            padding-top: 60px;
+            padding-top: 76px;
         }
 
         body.blocked *:not(#quote-box):not(#quote-box *) {
@@ -90,7 +90,7 @@
         /* Homepage: quote + shortcuts, centered with breathing room on any screen */
         #quote-box {
             position: fixed;
-            inset: 60px 0 0 0;
+            inset: 76px 0 0 0;
             box-sizing: border-box;
             display: flex;
             flex-direction: column;
@@ -138,18 +138,26 @@
             margin-top: 12px;
         }
 
+        /* Call to action: go read something better */
         #quote-box .home-links a {
-            padding: 12px 20px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 16px 28px;
             border-radius: 50px;
-            background-color: #ffffff14;
-            color: inherit;
-            font-size: 1rem;
+            background-color: #ff4500;
+            color: #fff;
+            font-size: 1.1rem;
+            font-weight: 600;
             text-decoration: none;
+            box-shadow: 0 6px 20px #ff450040;
+            transition: transform 0.15s, background-color 0.15s;
         }
 
         #quote-box .home-links a:active,
         #quote-box .home-links a:hover {
-            background-color: #ffffff26;
+            background-color: #ff5a1f;
+            transform: translateY(-1px);
         }
 
         #quote-box .quote-credit {
@@ -164,7 +172,7 @@
         #custom-reddit-header {
             width: 100%;
             text-align: center;
-            padding: 10px;
+            padding: 12px;
             position: fixed;
             top: 0;
             left: 0;
@@ -193,14 +201,27 @@
         }
 
         #custom-reddit-header input[type="text"] {
-            padding: 10px 20px;
-            font-size: 16px;
-            border: none;
+            box-sizing: border-box;
+            height: 52px;
+            padding: 0 24px;
+            font-size: 18px;
+            border: 1px solid #ffffff1f;
             border-radius: 50px;
-            width: 350px;
-            background-color: #0000003d;
+            width: min(560px, 100%);
+            background-color: #ffffff12;
             color: white;
             margin: 0;
+            transition: background-color 0.15s, border-color 0.15s;
+        }
+
+        #custom-reddit-header input[type="text"]::placeholder {
+            color: #ffffff80;
+        }
+
+        #custom-reddit-header input[type="text"]:focus {
+            outline: none;
+            background-color: #ffffff1f;
+            border-color: #ff4500;
         }
 
         #pdp-credit-bar {
@@ -278,13 +299,11 @@
         @media (max-width: 480px) {
             #custom-reddit-header input[type="text"] {
                 width: 100%;
-                margin: 0 5px;
-                padding: 5px 10px;
-                font-size: 1.15rem;
+                height: 50px;
             }
 
             #custom-reddit-header {
-                padding: 5px 0;
+                padding: 10px 12px;
             }
 
             #pdp-credit-bar {
@@ -577,7 +596,7 @@
         const input = document.createElement("input");
         input.type = "text";
         input.name = "q";
-        input.placeholder = "Search, or jump to r/name or u/name";
+        input.placeholder = "Search or r/subreddit";
 
         input.addEventListener("keydown", (e) => {
             if (e.key !== "Enter") return;
