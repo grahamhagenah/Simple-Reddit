@@ -17,3 +17,12 @@ Open the raw script in a browser with a userscript manager (Tampermonkey, Usersc
 https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 
 Bump `@version` when pushing changes so installed copies pick up the update.
+
+---
+
+# LessWrong Dark
+
+`lesswrong-dark.user.js` gives LessWrong a dark theme, keeping photos and diagrams in their real colors. It
+turns itself off if LessWrong's own dark theme is already on.
+
+https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/lesswrong-dark.user.js
