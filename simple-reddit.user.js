@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      3.7
+// @version      3.8
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Hide home/popular/all; subreddits, posts, search, and user pages allowed; compact title-only feeds; fresh ZenQuotes quote on homepage; muted images, capped feeds, session timer
@@ -271,6 +271,14 @@
             background-color: #0e1113e6;
             -webkit-backdrop-filter: blur(20px);
             backdrop-filter: blur(20px);
+        }
+
+        #time-up.finished {
+            background-color: #0e1113;
+        }
+
+        #time-up.finished p {
+            opacity: 0.7;
         }
 
         #time-up p {
@@ -603,8 +611,12 @@
         const done = document.createElement("button");
         done.className = "done";
         done.textContent = "I'm done";
+        // Stay on a calm dark screen instead of a blinding about:blank
         done.addEventListener("click", () => {
-            window.location.href = "about:blank";
+            document.querySelectorAll("video, audio").forEach((m) => m.pause());
+            overlay.classList.add("finished");
+            msg.textContent = "Good call. You can close this tab.";
+            buttons.remove();
         });
 
         const snooze = document.createElement("button");
