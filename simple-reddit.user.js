@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      3.8
+// @version      3.9
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Hide home/popular/all; subreddits, posts, search, and user pages allowed; compact title-only feeds; fresh ZenQuotes quote on homepage; muted images, capped feeds, session timer
@@ -82,6 +82,24 @@
         h1[id^="post-title-"] {
             font-size: 1.75rem !important;
             line-height: 1.3 !important;
+        }
+
+        /* Quieter posts: no flair tags, no "..." menu, no share button */
+        shreddit-post-flair,
+        shreddit-post a[href*="flair_name"],
+        shreddit-post-overflow-menu,
+        shreddit-post [slot="overflow-menu"],
+        shreddit-post-share-button,
+        shreddit-post faceplate-number,
+        shreddit-post award-button {
+            display: none !important;
+        }
+
+        /* Subreddit title flush left: drop the icon that reserves space beside it */
+        #subreddit-icon-img-desktop,
+        .subreddit-icon-img-desktop,
+        [id^="subreddit-icon-img"] {
+            display: none !important;
         }
 
         /* Create post buttons */
@@ -511,6 +529,33 @@
     }
 
     // =====================================================================
+    // POST ACTION ROW: votes, comment counts and share live inside each
+    // post's shadow DOM, which page CSS can't reach, so add a style there
+    // =====================================================================
+    const POST_SHADOW_CSS = `
+        .shreddit-post-container,
+        [data-post-click-location="vote"],
+        [data-post-click-location="comments-button"],
+        shreddit-post-share-button,
+        award-button,
+        faceplate-number,
+        shreddit-post-overflow-menu {
+            display: none !important;
+        }
+    `;
+
+    function quietPostActions() {
+        document.querySelectorAll("shreddit-post").forEach((post) => {
+            const root = post.shadowRoot;
+            if (!root || root.getElementById("sr-quiet")) return;
+            const s = document.createElement("style");
+            s.id = "sr-quiet";
+            s.textContent = POST_SHADOW_CSS;
+            root.append(s);
+        });
+    }
+
+    // =====================================================================
     // RELATED COMMUNITIES: find the "Related communities" heading and hide
     // its whole section (matched by text since the markup changes)
     // =====================================================================
@@ -677,6 +722,7 @@
         capFeed();
         hideFeedAboutTabs();
         hideRelatedCommunities();
+        quietPostActions();
     }
     function scheduleUpdate() {
         if (scheduled) return;
