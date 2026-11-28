@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      3.5
+// @version      3.6
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Hide home/popular/all; subreddits, posts, search, and user pages allowed; compact title-only feeds; fresh ZenQuotes quote on homepage; muted images, capped feeds, session timer
@@ -249,41 +249,68 @@
             flex-direction: column;
             align-items: center;
             justify-content: center;
-            gap: 16px;
-            padding: 20px;
+            gap: 32px;
+            padding: 24px max(28px, 6vw);
+            box-sizing: border-box;
             text-align: center;
             color: #fff;
-            font-size: 1.5rem;
             background-color: #0e1113e6;
             -webkit-backdrop-filter: blur(20px);
             backdrop-filter: blur(20px);
         }
 
-        #time-up .time-up-buttons {
-            display: flex;
-            gap: 12px;
-            flex-wrap: wrap;
-            justify-content: center;
+        #time-up p {
+            margin: 0;
+            max-width: 480px;
+            font-size: clamp(1.5rem, 6vw, 2rem);
+            line-height: 1.3;
+            text-wrap: balance;
         }
 
+        #time-up .time-up-buttons {
+            display: flex;
+            flex-direction: column;
+            align-items: stretch;
+            gap: 8px;
+            width: min(320px, 100%);
+        }
+
+        /* Reset Reddit's own button styles so the text sits centered */
         #time-up button {
-            padding: 10px 20px;
-            font-size: 1rem;
-            border: none;
+            all: unset;
+            box-sizing: border-box;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 52px;
+            padding: 0 28px;
             border-radius: 50px;
+            font-family: inherit;
+            font-size: 1.1rem;
+            line-height: 1;
+            text-align: center;
             cursor: pointer;
+            -webkit-tap-highlight-color: transparent;
         }
 
         #time-up .done {
             background: #ff4500;
             color: #fff;
-            font-weight: bold;
+            font-weight: 600;
+            box-shadow: 0 6px 20px #ff450040;
+        }
+
+        #time-up .done:active {
+            background: #ff5a1f;
         }
 
         #time-up .snooze {
-            background: transparent;
+            color: #ffffff99;
+            font-size: 1rem;
+        }
+
+        #time-up .snooze:active {
             color: #fff;
-            opacity: 0.6;
         }
 
         /* Clutter to hide. Sort dropdown intentionally NOT hidden. */
