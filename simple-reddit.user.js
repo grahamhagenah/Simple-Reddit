@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      3.6
+// @version      3.7
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Hide home/popular/all; subreddits, posts, search, and user pages allowed; compact title-only feeds; fresh ZenQuotes quote on homepage; muted images, capped feeds, session timer
@@ -68,6 +68,20 @@
         shreddit-feed shreddit-post img:not(.shreddit-subreddit-icon__icon),
         shreddit-feed shreddit-post video {
             display: none !important;
+        }
+
+        /* Bigger, more readable post titles */
+        shreddit-feed shreddit-post [slot="title"],
+        shreddit-feed a[id^="post-title-"] {
+            font-size: 1.3rem !important;
+            line-height: 1.35 !important;
+            font-weight: 600 !important;
+        }
+
+        h1[slot="title"],
+        h1[id^="post-title-"] {
+            font-size: 1.75rem !important;
+            line-height: 1.3 !important;
         }
 
         /* Create post buttons */
