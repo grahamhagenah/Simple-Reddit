@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      3.9
+// @version      4.0
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Hide home/popular/all; subreddits, posts, search, and user pages allowed; compact title-only feeds; fresh ZenQuotes quote on homepage; muted images, capped feeds, session timer
@@ -205,7 +205,7 @@
             width: 100%;
             text-align: center;
             padding: 12px;
-            position: fixed;
+            position: absolute; /* scrolls away with the page instead of sticking */
             top: 0;
             left: 0;
             z-index: 10;
