@@ -2,11 +2,14 @@
 
 A userscript that makes Reddit less addictive:
 
-- Home, Popular, and All are replaced with a quote (via [ZenQuotes](https://zenquotes.io)) and a link to my news page
+- Reddit's homepage, Popular and All send you to [reddit.grahamhagenah.com](https://reddit.grahamhagenah.com)
+  ([its repo](https://github.com/grahamhagenah/reddit-home)): a quote, something worth reading each day, and a
+  search bar back into Reddit
 - Subreddits, posts, search, and user pages still work
-- Compact, title-only feeds that stop after 25 posts
+- Compact, title-only feeds that stop after 25 posts, with no votes, comment counts, flair or share buttons
 - Muted image colors, no create-post button, no related communities
 - A gentle "time's up" screen after 20 minutes
+- Keeps a record of time on Reddit per day, which the home page shows as a calendar
 
 Settings live in the `CONFIG` block at the top of the script.
 

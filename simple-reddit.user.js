@@ -1,15 +1,14 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      4.0
+// @version      5.0
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
-// @description  Hide home/popular/all; subreddits, posts, search, and user pages allowed; compact title-only feeds; fresh ZenQuotes quote on homepage; muted images, capped feeds, session timer
+// @description  Sends Reddit's home/popular/all to reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
 // @match        https://www.reddit.com/*
-// @grant        GM_xmlhttpRequest
+// @match        https://reddit.grahamhagenah.com/*
 // @grant        GM_getValue
 // @grant        GM_setValue
-// @connect      zenquotes.io
 // @run-at       document-start
 // ==/UserScript==
 
@@ -20,39 +19,60 @@
     // SETTINGS: tweak these
     // =====================================================================
     const CONFIG = {
+        homeUrl: "https://reddit.grahamhagenah.com/", // where Reddit's homepage, Popular and All send you
         imageSaturation: 0.2,     // 0 = full grayscale, 1 = normal color
         maxPostsPerFeed: 25,      // stop the feed after this many posts (0 = no limit)
         sessionLimitMinutes: 20,  // show a "time's up" screen after this long (0 = off)
         snoozeMinutes: 5,         // how long "a few more minutes" lasts
         sessionGapMinutes: 30,    // away this long = new session, timer resets
-
-        // Links shown under the quote on the homepage
-        homeLinks: [
-            { label: "Read the news instead →", url: "https://news.grahamhagenah.com" },
-        ],
+        keepUsageDays: 400,       // how far back the time-per-day record goes
     };
 
-    // --- Pages that are allowed through (everything else shows the quote) ---
-    // Home, Popular, All, Explore etc. are blocked.
+    // =====================================================================
+    // TIME ON REDDIT, PER DAY: { "YYYY-MM-DD": milliseconds }
+    // Kept in Tampermonkey's storage, which this script can read on any site
+    // it runs on, so the calendar on the home page can show it.
+    // =====================================================================
+    const USAGE_KEY = "usageByDay";
+
+    function dayKey(date = new Date()) {
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    }
+
+    // --- On the home page: hand the record over for the calendar, and nothing else ---
+    if (window.location.hostname === new URL(CONFIG.homeUrl).hostname) {
+        document.documentElement.dataset.redditUsage = JSON.stringify(GM_getValue(USAGE_KEY, {}));
+        document.dispatchEvent(new Event("reddit-usage"));
+        return;
+    }
+
+    // --- Pages that are allowed through. Everything else (the home feed, Popular, All,
+    //     Explore…) sends you to the home page instead. ---
     const ALLOWED_PATHS = [
         /^\/r\/(?!popular\/?$|all\/?$)[^/]+/,  // subreddits + posts (not r/popular or r/all)
         /^\/search/,                           // search results
         /^\/(user|u)\/[^/]+/,                  // user pages
+        /^\/comments\//,                       // short post links, which Reddit forwards to the post
+        /^\/(gallery|media)\b/,                // a post's pictures opened on their own
+        /^\/(login|register|account|settings|prefs|message|notifications|chat)\b/, // your account
     ];
 
     function isAllowedPage() {
         return ALLOWED_PATHS.some((re) => re.test(window.location.pathname));
     }
 
+    // Leave before anything draws, so the feed never flashes up
+    if (!isAllowedPage()) {
+        window.location.replace(CONFIG.homeUrl);
+        return;
+    }
+
     // --- Inject CSS ---
     const style = document.createElement("style");
     style.textContent = `
         body {
-            padding-top: 76px;
-        }
-
-        body.blocked *:not(#quote-box):not(#quote-box *) {
-            display: none !important;
+            padding-top: 54px;
         }
 
         /* Compact feed: titles only. Images, video, galleries, link previews,
@@ -119,100 +139,15 @@
             filter: saturate(${CONFIG.imageSaturation}) !important;
         }
 
-        /* Homepage: quote + shortcuts, centered with breathing room on any screen */
-        #quote-box {
-            position: fixed;
-            inset: 76px 0 0 0;
-            box-sizing: border-box;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 28px;
-            padding: 32px max(28px, 6vw) 48px;
-            overflow-y: auto;
-            text-align: center;
-            color: var(--color-neutral-content-strong, #ffffff);
-            transition: opacity 0.3s;
-        }
-
-        #quote-box.loading {
-            opacity: 0;
-        }
-
-        #quote-box .quote-text {
-            max-width: 680px;
-            font-family: ui-serif, Georgia, "Times New Roman", serif;
-            font-size: clamp(1.6rem, 6.5vw, 2.4rem);
-            line-height: 1.35;
-            text-wrap: balance;
-        }
-
-        #quote-box .quote-author {
-            font-size: clamp(1.05rem, 4vw, 1.25rem);
-        }
-
-        #quote-box .quote-author a {
-            color: #ff4500;
-            text-decoration: none;
-        }
-
-        #quote-box .quote-author a:hover {
-            text-decoration: underline;
-        }
-
-        #quote-box .home-links {
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: center;
-            gap: 10px;
-            max-width: 560px;
-            margin-top: 12px;
-        }
-
-        /* Call to action: go read something better */
-        #quote-box .home-links a {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            padding: 16px 28px;
-            border-radius: 50px;
-            background-color: #ff4500;
-            color: #fff;
-            font-size: 1.1rem;
-            font-weight: 600;
-            text-decoration: none;
-            box-shadow: 0 6px 20px #ff450040;
-            transition: transform 0.15s, background-color 0.15s;
-        }
-
-        #quote-box .home-links a:active,
-        #quote-box .home-links a:hover {
-            background-color: #ff5a1f;
-            transform: translateY(-1px);
-        }
-
-        #quote-box .quote-credit {
-            font-size: 0.75rem;
-            opacity: 0.4;
-        }
-
-        #quote-box .quote-credit a {
-            color: inherit;
-        }
-
         #custom-reddit-header {
             width: 100%;
             text-align: center;
-            padding: 12px;
+            padding: 8px 12px;
             position: absolute; /* scrolls away with the page instead of sticking */
             top: 0;
             left: 0;
             z-index: 10;
-            box-shadow: rgb(0 0 0 / 20%) 0px 7px 29px 0px;
-            -webkit-backdrop-filter: blur(16px);
-            backdrop-filter: blur(16px);
-            background-color: #0e111370;
+            background: transparent;
             box-sizing: border-box;
         }
 
@@ -234,26 +169,26 @@
 
         #custom-reddit-header input[type="text"] {
             box-sizing: border-box;
-            height: 52px;
-            padding: 0 24px;
-            font-size: 18px;
-            border: 1px solid #ffffff1f;
+            height: 38px;
+            padding: 0 18px;
+            font-size: 16px; /* 16px+ keeps iPhone from zooming in on tap */
+            border: 1px solid #ffffff14;
             border-radius: 50px;
-            width: min(560px, 100%);
-            background-color: #ffffff12;
+            width: min(460px, 100%);
+            background-color: #ffffff08;
             color: white;
             margin: 0;
             transition: background-color 0.15s, border-color 0.15s;
         }
 
         #custom-reddit-header input[type="text"]::placeholder {
-            color: #ffffff80;
+            color: #ffffff4d;
         }
 
         #custom-reddit-header input[type="text"]:focus {
             outline: none;
-            background-color: #ffffff1f;
-            border-color: #ff4500;
+            background-color: #ffffff12;
+            border-color: #ffffff40;
         }
 
         #pdp-credit-bar {
@@ -366,11 +301,6 @@
         @media (max-width: 480px) {
             #custom-reddit-header input[type="text"] {
                 width: 100%;
-                height: 50px;
-            }
-
-            #custom-reddit-header {
-                padding: 10px 12px;
             }
 
             #pdp-credit-bar {
@@ -385,147 +315,14 @@
     document.documentElement.appendChild(style);
 
     // =====================================================================
-    // QUOTES
-    // Pulls batches of 50 from ZenQuotes, stores them, and uses one per
-    // homepage visit, so you rarely see a repeat and stay well under the
-    // free tier's rate limit. Falls back to the local list if offline.
-    // =====================================================================
-    const fallbackQuotes = [
-        [`The ability to do nothing is actually the ultimate form of freedom.`, "Naval Ravikant"],
-        [`Clarity comes from subtraction.`, "Greg McKeown"],
-        [`Almost everything will work again if you unplug it for a few minutes… including you.`, "Anne Lamott"],
-        [`Less, but better.`, "Dieter Rams"],
-        [`It is not daily increase but daily decrease; hack away the unessential.`, "Bruce Lee"],
-        [`A man is rich in proportion to the number of things he can afford to let alone.`, "Henry David Thoreau"],
-        [`You have power over your mind — not outside events. Realize this, and you will find strength.`, "Marcus Aurelius"],
-        [`The things you own end up owning you.`, "Chuck Palahniuk"],
-        [`Perfection is achieved not when there is nothing more to add, but when there is nothing left to take away.`, "Antoine de Saint-Exupéry"],
-        [`Wealth consists not in having great possessions, but in having few wants.`, "Epictetus"],
-    ];
-
-    const QUEUE_KEY = "quoteQueue";
-    const REFILL_BELOW = 5;
-    let refilling = null;
-
-    function fetchQuoteBatch() {
-        return new Promise((resolve) => {
-            GM_xmlhttpRequest({
-                method: "GET",
-                url: "https://zenquotes.io/api/quotes",
-                timeout: 5000,
-                onload: (res) => {
-                    try {
-                        const data = JSON.parse(res.responseText);
-                        // ZenQuotes returns a fake "too many requests" quote when rate-limited
-                        const clean = data
-                            .filter((d) => d.q && d.a && d.a !== "zenquotes.io")
-                            .map((d) => [d.q.trim(), d.a.trim()]);
-                        resolve(clean);
-                    } catch {
-                        resolve([]);
-                    }
-                },
-                onerror: () => resolve([]),
-                ontimeout: () => resolve([]),
-            });
-        });
-    }
-
-    function refillQueue() {
-        if (refilling) return refilling;
-        refilling = fetchQuoteBatch().then((batch) => {
-            const queue = GM_getValue(QUEUE_KEY, []);
-            GM_setValue(QUEUE_KEY, queue.concat(batch));
-            refilling = null;
-        });
-        return refilling;
-    }
-
-    async function nextQuote() {
-        let queue = GM_getValue(QUEUE_KEY, []);
-        if (queue.length === 0) {
-            await refillQueue();
-            queue = GM_getValue(QUEUE_KEY, []);
-        }
-
-        let quote;
-        if (queue.length > 0) {
-            quote = queue.shift();
-            GM_setValue(QUEUE_KEY, queue);
-        } else {
-            quote = fallbackQuotes[Math.floor(Math.random() * fallbackQuotes.length)];
-        }
-
-        if (queue.length < REFILL_BELOW) refillQueue(); // top up in the background
-        return quote;
-    }
-
-    function showQuote() {
-        // Create the box right away (so we never add two), then fill it in
-        const quoteBox = document.createElement("div");
-        quoteBox.id = "quote-box";
-        quoteBox.className = "loading";
-        document.body.appendChild(quoteBox);
-
-        nextQuote().then(([text, author]) => {
-            const quoteText = document.createElement("div");
-            quoteText.className = "quote-text";
-            quoteText.textContent = `“${text}”`;
-
-            const authorLine = document.createElement("div");
-            authorLine.className = "quote-author";
-            const authorLink = document.createElement("a");
-            authorLink.href = `https://en.wikipedia.org/wiki/Special:Search?search=${encodeURIComponent(author)}`;
-            authorLink.target = "_blank";
-            authorLink.rel = "noopener noreferrer";
-            authorLink.textContent = author;
-            authorLine.append("— ", authorLink);
-
-            quoteBox.append(quoteText, authorLine);
-
-            // Links from CONFIG.homeLinks
-            if (CONFIG.homeLinks.length) {
-                const links = document.createElement("nav");
-                links.className = "home-links";
-                CONFIG.homeLinks.forEach(({ label, url }) => {
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.textContent = label;
-                    links.append(a);
-                });
-                quoteBox.append(links);
-            }
-
-            const credit = document.createElement("div");
-            credit.className = "quote-credit";
-            const creditLink = document.createElement("a");
-            creditLink.href = "https://zenquotes.io/";
-            creditLink.target = "_blank";
-            creditLink.rel = "noopener noreferrer";
-            creditLink.textContent = "ZenQuotes API";
-            credit.append("Quotes provided by ", creditLink);
-            quoteBox.append(credit);
-
-            quoteBox.classList.remove("loading");
-        });
-    }
-
-    // =====================================================================
     // HOMEPAGE BLOCK
     // =====================================================================
     function applyBlockState() {
         const body = document.body;
         if (!body) return;
 
-        const quote = document.getElementById("quote-box");
-
-        if (isAllowedPage()) {
-            body.classList.remove("blocked");
-            if (quote) quote.remove();
-        } else {
-            body.classList.add("blocked");
-            if (!quote) showQuote();
-        }
+        // Reddit switches pages without reloading, so check again on every change
+        if (!isAllowedPage()) window.location.replace(CONFIG.homeUrl);
     }
 
     // =====================================================================
@@ -616,6 +413,29 @@
             note.textContent = `That's ${CONFIG.maxPostsPerFeed} posts. You've reached the end.`;
             (last.closest("article") || last).after(note);
         }
+    }
+
+    // =====================================================================
+    // USAGE: add up visible time on Reddit into today's total. Ticks every 15s;
+    // a gap longer than 90s (tab hidden, computer asleep) isn't counted.
+    // =====================================================================
+    let lastUsageTick = null;
+
+    function trackUsage() {
+        if (document.visibilityState !== "visible") {
+            lastUsageTick = null;
+            return;
+        }
+        const now = Date.now();
+        const usage = GM_getValue(USAGE_KEY, {});
+        const today = dayKey();
+        if (!(today in usage)) usage[today] = 0; // a visit shows on the calendar even if it was brief
+        if (lastUsageTick && now - lastUsageTick < 90000) usage[today] += now - lastUsageTick;
+        lastUsageTick = now;
+
+        const oldest = dayKey(new Date(now - CONFIG.keepUsageDays * 86400000));
+        for (const key of Object.keys(usage)) if (key < oldest) delete usage[key];
+        GM_setValue(USAGE_KEY, usage);
     }
 
     // =====================================================================
@@ -738,7 +558,10 @@
     document.addEventListener("DOMContentLoaded", scheduleUpdate);
     document.addEventListener("visibilitychange", sessionTick);
     setInterval(sessionTick, 30000);
+    document.addEventListener("visibilitychange", trackUsage);
+    setInterval(trackUsage, 15000);
 
     scheduleUpdate();
     sessionTick();
+    trackUsage();
 })();
