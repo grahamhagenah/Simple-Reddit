@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.2
+// @version      5.3
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -31,6 +31,7 @@
         snoozeMinutes: 5,         // how long "a few more minutes" lasts
         sessionGapMinutes: 30,    // away this long = new session, timer resets
         keepUsageDays: 400,       // how far back the time-per-day record goes
+        idleMinutes: 2,           // no scrolling, clicking or typing this long = away; stops counting
     };
 
     // =====================================================================
@@ -460,13 +461,32 @@
     }
 
     // =====================================================================
-    // USAGE: add up visible time on Reddit into today's total. Ticks every 15s;
-    // a gap longer than 90s (tab hidden, computer asleep) isn't counted.
+    // USAGE: add up time actually on Reddit into today's total. Ticks every 15s;
+    // a gap longer than 90s (tab hidden, computer asleep) isn't counted, and
+    // neither is time with the tab left open and untouched: after idleMinutes
+    // without scrolling, clicking, typing or touching (and no video playing),
+    // the count stops until you're back.
     // =====================================================================
     let lastUsageTick = null;
+    let lastActivity = Date.now();
+
+    const markActive = () => { lastActivity = Date.now(); };
+    for (const type of ["scroll", "wheel", "mousemove", "pointerdown", "keydown", "touchstart"]) {
+        window.addEventListener(type, markActive, { capture: true, passive: true });
+    }
+
+    function videoPlaying() {
+        return [...document.querySelectorAll("video")].some((v) => !v.paused && !v.ended);
+    }
+
+    // A playing video counts as being there, so pausing one gets the same grace as stopping scrolling
+    function isIdle(now) {
+        if (videoPlaying()) lastActivity = now;
+        return now - lastActivity > CONFIG.idleMinutes * 60000;
+    }
 
     function trackUsage() {
-        if (document.visibilityState !== "visible") {
+        if (document.visibilityState !== "visible" || isIdle(Date.now())) {
             lastUsageTick = null;
             return;
         }
@@ -483,25 +503,32 @@
     }
 
     // =====================================================================
-    // SESSION TIMER: only counts time while a Reddit tab is visible
+    // SESSION TIMER: counts the same time as the calendar does, time actually
+    // on Reddit: a tab in view, and not left idle. Away sessionGapMinutes and
+    // the next visit starts a fresh session. "A few more minutes" is a few more
+    // minutes of that time, not of the clock.
     // =====================================================================
     function sessionTick() {
         if (!CONFIG.sessionLimitMinutes || document.visibilityState !== "visible") return;
 
         const now = Date.now();
         const lastSeen = GM_getValue("lastSeen", 0);
-        let start = GM_getValue("sessionStart", now);
+        let active = GM_getValue("sessionActive", 0);
 
         if (now - lastSeen > CONFIG.sessionGapMinutes * 60000) {
-            start = now; // been away long enough, so this is a fresh session
-            GM_setValue("snoozeUntil", 0);
+            active = 0; // been away long enough, so this is a fresh session
+            GM_setValue("snoozeAt", 0);
         }
-        GM_setValue("sessionStart", start);
+        if (isIdle(now)) {
+            GM_setValue("sessionActive", active);
+            return; // left alone: neither the session's time nor "last seen" moves on
+        }
+        if (now - lastSeen < 90000) active += now - lastSeen;
+        GM_setValue("sessionActive", active);
         GM_setValue("lastSeen", now);
 
-        const elapsedMin = (now - start) / 60000;
-        if (elapsedMin >= CONFIG.sessionLimitMinutes && now > GM_getValue("snoozeUntil", 0)) {
-            showTimeUp(Math.round(elapsedMin));
+        if (active >= CONFIG.sessionLimitMinutes * 60000 && active >= GM_getValue("snoozeAt", 0)) {
+            showTimeUp(Math.round(active / 60000));
         }
     }
 
@@ -532,7 +559,7 @@
         snooze.className = "snooze";
         snooze.textContent = `${CONFIG.snoozeMinutes} more minutes`;
         snooze.addEventListener("click", () => {
-            GM_setValue("snoozeUntil", Date.now() + CONFIG.snoozeMinutes * 60000);
+            GM_setValue("snoozeAt", GM_getValue("sessionActive", 0) + CONFIG.snoozeMinutes * 60000);
             overlay.remove();
         });
 

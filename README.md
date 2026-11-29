@@ -12,8 +12,10 @@ A userscript that makes Reddit less addictive:
 - Covers www., old., new., np. and sh.reddit.com
 - Compact, title-only feeds that stop after 25 posts, with no votes, comment counts, flair or share buttons
 - Muted image colors, no create-post button, no related communities
-- A gentle "time's up" screen after 20 minutes
-- Keeps a record of time on Reddit per day, which the home page shows as a calendar
+- A gentle "time's up" screen after 20 minutes on Reddit, counted the same way as the calendar (idle time doesn't count)
+- Keeps a record of time on Reddit per day, which the home page shows as a calendar. It counts time with a
+  Reddit tab in view, and stops after 2 minutes without scrolling, clicking or typing (a playing video counts
+  as being there), so a tab left open doesn't add up
 
 Settings live in the `CONFIG` block at the top of the script.
 
