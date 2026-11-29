@@ -40,6 +40,19 @@ Bump `@version` when pushing changes so installed copies pick up the update.
 
 ---
 
+# Hacker News, plain
+
+`hacker-news-plain.user.js` draws Hacker News like Simple Reddit's plain view: monospace text in grays, stories
+as a points column with titles and a dim line of who, when, how many comments and the site, and threads
+indented by depth, foldable by clicking a comment's dim line. j/k move; on a list Enter opens the story and c
+its comments; in a thread Enter folds. "open on HN" shows Hacker News' own page, for voting, replying or
+logging in, and "[ plain ]" comes back. Other pages (a user's, login, submit) stay as they are. If it can't
+read a page, Hacker News' own page stays.
+
+https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/hacker-news-plain.user.js
+
+---
+
 # LessWrong Dark
 
 `lesswrong-dark.user.js` gives LessWrong a dark theme, keeping photos and diagrams in their real colors. It
