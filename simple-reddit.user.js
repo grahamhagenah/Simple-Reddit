@@ -1,11 +1,16 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.1
+// @version      5.2
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
-// @description  Sends Reddit's home/popular/all to reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
+// @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
 // @match        https://www.reddit.com/*
+// @match        https://reddit.com/*
+// @match        https://old.reddit.com/*
+// @match        https://new.reddit.com/*
+// @match        https://np.reddit.com/*
+// @match        https://sh.reddit.com/*
 // @match        https://reddit.grahamhagenah.com/*
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -40,8 +45,17 @@
         return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
     }
 
-    // --- On the home page: hand the record over for the calendar, and nothing else ---
+    // A way into Reddit from the home page's search bar. The home page announces where it's about to go
+    // with a "reddit-go" event; this script, running there too, writes it down in its own storage, which
+    // the page itself can't reach, and the script on Reddit takes it up on arrival. A minute to arrive.
+    const GO_KEY = "comingFromHome";
+    const GO_SECONDS = 60;
+
+    // --- On the home page: hand the record over for the calendar, and note where its search goes ---
     if (window.location.hostname === new URL(CONFIG.homeUrl).hostname) {
+        document.addEventListener("reddit-go", (event) => {
+            if (typeof event.detail === "string") GM_setValue(GO_KEY, { url: event.detail, until: Date.now() + GO_SECONDS * 1000 });
+        });
         const handOver = () => {
             if (!document.documentElement) return;
             document.documentElement.dataset.redditUsage = JSON.stringify(GM_getValue(USAGE_KEY, {}));
@@ -57,19 +71,25 @@
     //     Explore…) sends you to the home page instead. ---
     const ALLOWED_PATHS = [
         /^\/r\/(?!popular\/?$|all\/?$)[^/]+/,  // subreddits + posts (not r/popular or r/all)
-        /^\/search/,                           // search results
         /^\/(user|u)\/[^/]+/,                  // user pages
         /^\/comments\//,                       // short post links, which Reddit forwards to the post
         /^\/(gallery|media)\b/,                // a post's pictures opened on their own
         /^\/(login|register|account|settings|prefs|message|notifications|chat)\b/, // your account
     ];
 
-    // --- Subreddit feeds open only by way of the home page. Typing a subreddit's address, or picking it
-    //     from history, lands on the home page with the search bar already filled in, so going in takes
-    //     one deliberate Enter. The home page marks the way in with #via-home, which gives this tab a pass
-    //     to that subreddit for a while. Posts, search and user pages open directly as before. ---
+    // --- Subreddit feeds and Reddit search open only by way of the home page. Typing a subreddit's
+    //     address, picking it from history, or following a link to it lands on the home page, where you
+    //     type where you want to go. Arriving from the home page's search gives this tab a pass to that
+    //     subreddit, or that search, for a while. Posts and user pages open directly. ---
     const PASS_KEY = "subredditPasses";
     const PASS_MINUTES = 60;
+
+    // A search's pass is for its words, so changing them on Reddit means going back to the home page
+    function searchKey() {
+        if (!/^\/search\/?$/.test(window.location.pathname)) return null;
+        const q = (new URLSearchParams(window.location.search).get("q") || "").trim().toLowerCase();
+        return `search:${q}`;
+    }
 
     function feedSubreddit() {
         const m = window.location.pathname.match(/^\/r\/([^/]+)(\/[^/]*)?\/?$/);
@@ -98,21 +118,33 @@
         }
     }
 
-    if (window.location.hash === "#via-home" && feedSubreddit()) {
-        grantPass(feedSubreddit());
-        history.replaceState(null, "", window.location.pathname + window.location.search);
-    }
+    // Just arrived from the home page's search? Then this tab gets a pass for where it was headed.
+    (function takeUpPassFromHome() {
+        const go = GM_getValue(GO_KEY, null);
+        if (!go || !go.url || go.until < Date.now()) return;
+        let target;
+        try { target = new URL(go.url); } catch { return; }
+        const here = (path) => path.replace(/\/+$/, "").toLowerCase();
+        if (here(target.pathname) !== here(window.location.pathname)) return;
+        GM_setValue(GO_KEY, null);  // used up
+        const sub = feedSubreddit();
+        if (sub) grantPass(sub);
+        else if (searchKey()) grantPass(searchKey());
+    })();
 
     function isAllowedPage() {
+        const search = searchKey();
+        if (search) return hasPass(search);
         if (!ALLOWED_PATHS.some((re) => re.test(window.location.pathname))) return false;
         const sub = feedSubreddit();
         return !sub || hasPass(sub);
     }
 
-    // Where a page that isn't allowed goes: the home page, with the subreddit ready in its search bar
+    // Where a page that isn't allowed goes: the home page. ?r= tells it a subreddit was asked for, so it
+    // can have the search bar ready, though it's left for you to type in.
     function homeFor() {
         const sub = feedSubreddit();
-        return sub ? `${CONFIG.homeUrl}?r=${encodeURIComponent(sub)}` : CONFIG.homeUrl;
+        return sub && sub !== "all" && sub !== "popular" ? `${CONFIG.homeUrl}?r=${encodeURIComponent(sub)}` : CONFIG.homeUrl;
     }
 
     // Leave before anything draws, so the feed never flashes up
@@ -124,10 +156,6 @@
     // --- Inject CSS ---
     const style = document.createElement("style");
     style.textContent = `
-        body {
-            padding-top: 54px;
-        }
-
         /* Compact feed: titles only. Images, video, galleries, link previews,
            and text previews are hidden in feeds and show up once you open the post. */
         shreddit-feed shreddit-post [slot="post-media-container"],
@@ -192,56 +220,12 @@
             filter: saturate(${CONFIG.imageSaturation}) !important;
         }
 
-        #custom-reddit-header {
-            width: 100%;
-            text-align: center;
-            padding: 8px 12px;
-            position: absolute; /* scrolls away with the page instead of sticking */
-            top: 0;
-            left: 0;
-            z-index: 10;
-            background: transparent;
-            box-sizing: border-box;
-        }
-
         #shreddit-media-lightbox {
             z-index: 11;
         }
 
         :root:has(.home-revamp-large), :root:has(.home-revamp-large).theme-dark {
             background-color: var(--color-neutral-background-weak-hover);
-        }
-
-        #custom-reddit-header form {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            gap: 8px;
-            margin: 0;
-        }
-
-        #custom-reddit-header input[type="text"] {
-            box-sizing: border-box;
-            height: 38px;
-            padding: 0 18px;
-            font-size: 16px; /* 16px+ keeps iPhone from zooming in on tap */
-            border: 1px solid #ffffff14;
-            border-radius: 50px;
-            width: min(460px, 100%);
-            background-color: #ffffff08;
-            color: white;
-            margin: 0;
-            transition: background-color 0.15s, border-color 0.15s;
-        }
-
-        #custom-reddit-header input[type="text"]::placeholder {
-            color: #ffffff4d;
-        }
-
-        #custom-reddit-header input[type="text"]:focus {
-            outline: none;
-            background-color: #ffffff12;
-            border-color: #ffffff40;
         }
 
         #pdp-credit-bar {
@@ -352,10 +336,6 @@
         }
 
         @media (max-width: 480px) {
-            #custom-reddit-header input[type="text"] {
-                width: 100%;
-            }
-
             #pdp-credit-bar {
                 margin-top: -10px;
             }
@@ -562,47 +542,11 @@
     }
 
     // =====================================================================
-    // HEADER SEARCH BAR (outside <body> so the block CSS never hides it)
-    // =====================================================================
-    function addHeaderForm() {
-        if (document.getElementById("custom-reddit-header")) return;
-
-        const header = document.createElement("div");
-        header.id = "custom-reddit-header";
-
-        const form = document.createElement("form");
-        form.action = "https://www.reddit.com/search/";
-        form.method = "GET";
-        form.autocomplete = "off";
-
-        const input = document.createElement("input");
-        input.type = "text";
-        input.name = "q";
-        input.placeholder = "Search or r/subreddit";
-
-        input.addEventListener("keydown", (e) => {
-            if (e.key !== "Enter") return;
-            const m = input.value.trim().match(/^\/?(r|u)\/([A-Za-z0-9_-]+)\/?$/i);
-            if (m) {
-                e.preventDefault();
-                const prefix = m[1].toLowerCase() === "u" ? "user" : "r";
-                if (prefix === "r") grantPass(m[2].toLowerCase()); // typed it here, so it's deliberate
-                window.location.href = `https://www.reddit.com/${prefix}/${m[2]}/`;
-            }
-        });
-
-        form.appendChild(input);
-        header.appendChild(form);
-        document.documentElement.prepend(header);
-    }
-
-    // =====================================================================
     // RUN LOOP: at most once per animation frame
     // =====================================================================
     let scheduled = false;
     function update() {
         scheduled = false;
-        addHeaderForm();
         applyBlockState();
         capFeed();
         hideFeedAboutTabs();

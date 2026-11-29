@@ -3,9 +3,13 @@
 A userscript that makes Reddit less addictive:
 
 - Reddit's homepage, Popular and All send you to [reddit.grahamhagenah.com](https://reddit.grahamhagenah.com)
-  ([its repo](https://github.com/grahamhagenah/reddit-home)): a quote, something worth reading each day, and a
-  search bar back into Reddit
-- Subreddits, posts, search, and user pages still work
+  ([its repo](https://github.com/grahamhagenah/reddit-home)), and its search bar is the only way into a
+  subreddit or a Reddit search. Typing `reddit.com/r/news`, picking it from history or following a link to
+  it lands you there with an empty search bar; you type `news` yourself. The home page tells this script
+  where its search is about to go, through the script's own storage, and that one subreddit or search is
+  then open in that tab for an hour
+- Posts and user pages still open directly, so links people send you work
+- Covers www., old., new., np. and sh.reddit.com
 - Compact, title-only feeds that stop after 25 posts, with no votes, comment counts, flair or share buttons
 - Muted image colors, no create-post button, no related communities
 - A gentle "time's up" screen after 20 minutes
