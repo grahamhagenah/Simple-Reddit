@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.3
+// @version      5.4
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -28,6 +28,7 @@
         imageSaturation: 0.2,     // 0 = full grayscale, 1 = normal color
         maxPostsPerFeed: 25,      // stop the feed after this many posts (0 = no limit)
         sessionLimitMinutes: 20,  // show a "time's up" screen after this long (0 = off)
+        dailyLimitMinutes: 30,    // past this much today, feeds and search close until tomorrow (0 = off)
         snoozeMinutes: 5,         // how long "a few more minutes" lasts
         sessionGapMinutes: 30,    // away this long = new session, timer resets
         keepUsageDays: 400,       // how far back the time-per-day record goes
@@ -60,6 +61,7 @@
         const handOver = () => {
             if (!document.documentElement) return;
             document.documentElement.dataset.redditUsage = JSON.stringify(GM_getValue(USAGE_KEY, {}));
+            document.documentElement.dataset.redditLimit = String(CONFIG.dailyLimitMinutes);
             document.dispatchEvent(new Event("reddit-usage"));
         };
         // Now if the page has started, and again once it's loaded, whichever way the script was injected
@@ -133,12 +135,19 @@
         else if (searchKey()) grantPass(searchKey());
     })();
 
+    // Past the day's limit, feeds and search close until tomorrow, even in a tab already let in. Posts and
+    // user pages still open, so links people send you keep working.
+    function overDailyLimit() {
+        if (!CONFIG.dailyLimitMinutes) return false;
+        return (GM_getValue(USAGE_KEY, {})[dayKey()] || 0) >= CONFIG.dailyLimitMinutes * 60000;
+    }
+
     function isAllowedPage() {
         const search = searchKey();
-        if (search) return hasPass(search);
+        if (search) return hasPass(search) && !overDailyLimit();
         if (!ALLOWED_PATHS.some((re) => re.test(window.location.pathname))) return false;
         const sub = feedSubreddit();
-        return !sub || hasPass(sub);
+        return !sub || (hasPass(sub) && !overDailyLimit());
     }
 
     // Where a page that isn't allowed goes: the home page. ?r= tells it a subreddit was asked for, so it
@@ -500,6 +509,9 @@
         const oldest = dayKey(new Date(now - CONFIG.keepUsageDays * 86400000));
         for (const key of Object.keys(usage)) if (key < oldest) delete usage[key];
         GM_setValue(USAGE_KEY, usage);
+
+        // Reached the day's limit while reading a feed: back to the home page, which says it's closed
+        if (!isAllowedPage()) window.location.replace(homeFor());
     }
 
     // =====================================================================

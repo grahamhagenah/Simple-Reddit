@@ -8,6 +8,8 @@ A userscript that makes Reddit less addictive:
   it lands you there with an empty search bar; you type `news` yourself. The home page tells this script
   where its search is about to go, through the script's own storage, and that one subreddit or search is
   then open in that tab for an hour
+- A daily limit, 30 minutes by default (`dailyLimitMinutes`): past it, feeds and search close until tomorrow,
+  even in a tab already open, and the home page's search says it's closed. Posts and user pages still open
 - Posts and user pages still open directly, so links people send you work
 - Covers www., old., new., np. and sh.reddit.com
 - Compact, title-only feeds that stop after 25 posts, with no votes, comment counts, flair or share buttons
