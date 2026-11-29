@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.6
+// @version      5.7
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -232,10 +232,13 @@
 
         /* Terminal feed: covers Reddit's page on a subreddit's feed (see TERMINAL FEED) */
         html.sr-terminal, html.sr-terminal body { background: #0b0b0b !important; }
+        /* Reddit's page under the list: out of sight and out of reach of the mouse, so nothing of it (a fixed
+           bar, an invisible layer on desktop) can catch a click meant for the list. It still loads posts. */
+        html.sr-terminal body { visibility: hidden !important; pointer-events: none !important; }
         #sr-term {
             position: fixed;
             inset: 0;
-            z-index: 90;
+            z-index: 2147483000;
             overflow-y: auto;
             overscroll-behavior: contain;
             background: #0b0b0b;
@@ -312,7 +315,7 @@
         #time-up {
             position: fixed;
             inset: 0;
-            z-index: 100;
+            z-index: 2147483600;  /* above the terminal list */
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -782,7 +785,18 @@
     }
     // TERMINAL FEED END
 
+    // Clicks on the list's links never reach Reddit, which would open them in place under the list. A plain
+    // click is followed here, a full page load; with a modifier key or the middle button, the browser opens
+    // the new tab as usual.
     window.addEventListener("click", (event) => {
+        const link = event.target.closest?.("#sr-term a[href]");
+        if (!link) return;
+        event.stopImmediatePropagation();
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        window.location.assign(link.href);
+    }, true);
+    window.addEventListener("auxclick", (event) => {
         if (event.target.closest?.("#sr-term a[href]")) event.stopImmediatePropagation();
     }, true);
 
