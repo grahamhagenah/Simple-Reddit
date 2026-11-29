@@ -42,8 +42,14 @@
 
     // --- On the home page: hand the record over for the calendar, and nothing else ---
     if (window.location.hostname === new URL(CONFIG.homeUrl).hostname) {
-        document.documentElement.dataset.redditUsage = JSON.stringify(GM_getValue(USAGE_KEY, {}));
-        document.dispatchEvent(new Event("reddit-usage"));
+        const handOver = () => {
+            if (!document.documentElement) return;
+            document.documentElement.dataset.redditUsage = JSON.stringify(GM_getValue(USAGE_KEY, {}));
+            document.dispatchEvent(new Event("reddit-usage"));
+        };
+        // Now if the page has started, and again once it's loaded, whichever way the script was injected
+        handOver();
+        document.addEventListener("DOMContentLoaded", handOver);
         return;
     }
 
@@ -312,7 +318,18 @@
             }
         }
     `;
-    document.documentElement.appendChild(style);
+    // Usually the page's root element exists when the script starts; on the odd injection where it
+    // doesn't yet, wait the moment until it does.
+    function whenRoot(fn) {
+        if (document.documentElement) return fn();
+        new MutationObserver((_, observer) => {
+            if (!document.documentElement) return;
+            observer.disconnect();
+            fn();
+        }).observe(document, { childList: true });
+    }
+
+    whenRoot(() => document.documentElement.appendChild(style));
 
     // =====================================================================
     // HOMEPAGE BLOCK
@@ -550,9 +567,12 @@
         requestAnimationFrame(update);
     }
 
-    new MutationObserver(scheduleUpdate).observe(document.documentElement, {
-        childList: true,
-        subtree: true,
+    whenRoot(() => {
+        new MutationObserver(scheduleUpdate).observe(document.documentElement, {
+            childList: true,
+            subtree: true,
+        });
+        scheduleUpdate();
     });
     window.addEventListener("popstate", scheduleUpdate);
     document.addEventListener("DOMContentLoaded", scheduleUpdate);
