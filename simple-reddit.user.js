@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.0.1
+// @version      5.1
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Sends Reddit's home/popular/all to reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -64,13 +64,60 @@
         /^\/(login|register|account|settings|prefs|message|notifications|chat)\b/, // your account
     ];
 
+    // --- Subreddit feeds open only by way of the home page. Typing a subreddit's address, or picking it
+    //     from history, lands on the home page with the search bar already filled in, so going in takes
+    //     one deliberate Enter. The home page marks the way in with #via-home, which gives this tab a pass
+    //     to that subreddit for a while. Posts, search and user pages open directly as before. ---
+    const PASS_KEY = "subredditPasses";
+    const PASS_MINUTES = 60;
+
+    function feedSubreddit() {
+        const m = window.location.pathname.match(/^\/r\/([^/]+)(\/[^/]*)?\/?$/);
+        return m && m[2] !== "/comments" ? m[1].toLowerCase() : null;
+    }
+
+    function passes() {
+        try {
+            return JSON.parse(sessionStorage.getItem(PASS_KEY) || "{}");
+        } catch {
+            return {};
+        }
+    }
+
+    function hasPass(sub) {
+        return (passes()[sub] || 0) > Date.now();
+    }
+
+    function grantPass(sub) {
+        const all = passes();
+        all[sub] = Date.now() + PASS_MINUTES * 60000;
+        try {
+            sessionStorage.setItem(PASS_KEY, JSON.stringify(all));
+        } catch {
+            /* storage unavailable: the home page will just ask again */
+        }
+    }
+
+    if (window.location.hash === "#via-home" && feedSubreddit()) {
+        grantPass(feedSubreddit());
+        history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+
     function isAllowedPage() {
-        return ALLOWED_PATHS.some((re) => re.test(window.location.pathname));
+        if (!ALLOWED_PATHS.some((re) => re.test(window.location.pathname))) return false;
+        const sub = feedSubreddit();
+        return !sub || hasPass(sub);
+    }
+
+    // Where a page that isn't allowed goes: the home page, with the subreddit ready in its search bar
+    function homeFor() {
+        const sub = feedSubreddit();
+        return sub ? `${CONFIG.homeUrl}?r=${encodeURIComponent(sub)}` : CONFIG.homeUrl;
     }
 
     // Leave before anything draws, so the feed never flashes up
     if (!isAllowedPage()) {
-        window.location.replace(CONFIG.homeUrl);
+        window.location.replace(homeFor());
         return;
     }
 
@@ -339,7 +386,7 @@
         if (!body) return;
 
         // Reddit switches pages without reloading, so check again on every change
-        if (!isAllowedPage()) window.location.replace(CONFIG.homeUrl);
+        if (!isAllowedPage()) window.location.replace(homeFor());
     }
 
     // =====================================================================
@@ -539,6 +586,7 @@
             if (m) {
                 e.preventDefault();
                 const prefix = m[1].toLowerCase() === "u" ? "user" : "r";
+                if (prefix === "r") grantPass(m[2].toLowerCase()); // typed it here, so it's deliberate
                 window.location.href = `https://www.reddit.com/${prefix}/${m[2]}/`;
             }
         });
