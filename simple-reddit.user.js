@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.5
+// @version      5.6
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -652,6 +652,7 @@
         if (!view) {
             view = document.createElement("div");
             view.id = "sr-term";
+            view.dataset.feed = `${sub}/${sort || "hot"}`;
             view.tabIndex = -1;
             const head = document.createElement("div");
             head.className = "sr-head";
@@ -781,6 +782,10 @@
     }
     // TERMINAL FEED END
 
+    window.addEventListener("click", (event) => {
+        if (event.target.closest?.("#sr-term a[href]")) event.stopImmediatePropagation();
+    }, true);
+
     // =====================================================================
     // RUN LOOP: at most once per animation frame
     // =====================================================================
@@ -791,9 +796,15 @@
         capFeed();
         const sub = feedSubreddit();
         const sortMatch = window.location.pathname.match(/^\/r\/[^/]+\/(new|top|hot|rising|controversial)\b/);
-        if (sub && !/\/search\b/.test(window.location.pathname)) {
-            terminalFeed({ sub, sort: sortMatch ? sortMatch[1] : "hot", cap: CONFIG.maxPostsPerFeed || 25, homeUrl: CONFIG.homeUrl });
+        const onFeed = sub && !/\/search\b/.test(window.location.pathname);
+        const sort = sortMatch ? sortMatch[1] : "hot";
+        // Reddit can change pages without reloading: off a feed, the list goes; on another feed, it's redrawn
+        const shown = document.getElementById("sr-term");
+        if (shown && (!onFeed || shown.dataset.feed !== `${sub}/${sort}`)) {
+            shown.remove();
+            document.documentElement.classList.remove("sr-terminal");
         }
+        if (onFeed) terminalFeed({ sub, sort, cap: CONFIG.maxPostsPerFeed || 25, homeUrl: CONFIG.homeUrl });
         hideFeedAboutTabs();
         hideRelatedCommunities();
         quietPostActions();
