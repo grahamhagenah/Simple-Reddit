@@ -57,11 +57,28 @@ https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/hacker-news-p
 
 `nytimes-plain.user.js` draws the New York Times front page and section fronts (World, U.S., Politics and so on)
 the same way: each story once, in NYT's order, as its headline, its one-line summary when there is one, and a
-dim line of section and reading time. No photos, video, ads, games or promos. j/k move and Enter opens;
-"open on NYT" shows NYT's own page and "[ plain ]" comes back. Articles, and every other page, are left as NYT
-draws them. If it can't read the page, NYT's own stays.
+dim line of section and reading time. No photos, video, ads, games or promos. j/k move and Enter opens.
+Articles get the same treatment: the headline, summary, byline and date, then the text as plain paragraphs
+at a reading width, with photos as a [photo] link and caption, and ads, asides and embedded widgets left out.
+It only rearranges what NYT has put on the page, so the paywall is untouched. "open on NYT" shows NYT's own
+page and "[ plain ]" comes back. Other pages (live blogs, interactives, games, cooking) are left as NYT draws
+them, and if it can't read a page, NYT's own stays.
 
 https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/nytimes-plain.user.js
+
+---
+
+# LessWrong, plain
+
+`lesswrong-plain.user.js` draws LessWrong the same way. The front page and All Posts: a karma column, titles,
+and a dim line of authors, when and how many comments. A post: its title, a dim line of author, when, karma and
+reading time, the post as plain text, then the comments indented by depth, foldable by clicking a comment's dim
+line; comments LessWrong collapses (usually for low karma) start folded. j/k move; on a list Enter opens a post
+and c its comments. Long comments LessWrong cuts short ("read more") stay cut short here, since only that much
+is on the page: "open on LW" shows LessWrong's own page (also for voting and replying), and "[ plain ]" comes
+back. Other pages are left as they are. It works alongside LessWrong Dark, below, which styles the page underneath.
+
+https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/lesswrong-plain.user.js
 
 ---
 

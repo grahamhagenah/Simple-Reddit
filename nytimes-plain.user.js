@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         New York Times, plain
 // @namespace    http://tampermonkey.net/
-// @version      1.0
+// @version      1.1
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/nytimes-plain.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/nytimes-plain.user.js
-// @description  The New York Times front page as plain monospace text in grays, like Simple Reddit's plain view: a list of headlines with their summaries and sections. Articles are left as they are.
+// @description  The New York Times as plain monospace text in grays, like Simple Reddit's plain view: the front page as a list of headlines, articles as plain paragraphs. Only rearranges what NYT already shows you; the paywall is untouched.
 // @match        https://www.nytimes.com/*
 // @grant        none
 // @run-at       document-start
@@ -13,10 +13,12 @@
 (function () {
     "use strict";
 
-    // Pages that get the plain view: the front page and section fronts. Articles, and everything else (games,
-    // cooking, account, live blogs), stay as NYT draws them.
+    // Pages that get the plain view: the front page and section fronts, and articles. Everything else (games,
+    // cooking, account, live blogs, interactives) stays as NYT draws it.
     const path = window.location.pathname;
-    if (!(path === "/" || /^\/section\//.test(path))) return;
+    const kind = path === "/" || /^\/section\//.test(path) ? "front"
+        : /^\/\d{4}\/\d\d\/\d\d\/(?!.*\/interactive\/).+\.html$/.test(path) ? "article" : null;
+    if (!kind) return;
 
     // Hidden from the first moment so NYT's page doesn't flash up; it comes back on its own if the plain view
     // can't be built
@@ -141,12 +143,57 @@
         #sr-term .sr-row { grid-template-columns: 1fr; }
         #sr-term .sr-kicker { color: #6f6f6f; }
         #sr-term .sr-summary { color: #8f8f8f; font-size: 13px; margin-top: 2px; }
+        #sr-term .sr-article { max-width: 72ch; margin: 0 auto; padding: 0 1ch; }
+        #sr-term .sr-article .sr-title { margin: 0 0 8px; font: inherit; font-size: 18px; font-weight: 600; color: #f0f0f0; line-height: 1.4; }
+        #sr-term .sr-article .sr-dek { color: #a8a8a8; margin: 0 0 8px; }
+        #sr-term .sr-article > .sr-meta { margin-bottom: 22px; padding-bottom: 14px; border-bottom: 1px dashed #2a2a2a; }
+        #sr-term .sr-article .sr-text p { margin: 0 0 1.15em; line-height: 1.75; color: #cfcfcf; }
+        #sr-term .sr-article .sr-photo { display: block; margin: 0 0 1.3em; color: #6f6f6f; font-size: 12px; line-height: 1.5; }
+        #sr-term .sr-article .sr-photo a { color: #9a9a9a; text-decoration: underline; text-underline-offset: 3px; }
+        #sr-term .sr-article h2, #sr-term .sr-article h3 { font: inherit; font-weight: 600; color: #e6e6e6; margin: 1.6em 0 .6em; }
         #sr-term .sr-section-head { max-width: 88ch; margin: 22px auto 6px; padding: 0 1ch; color: #6f6f6f; font-size: 12px; letter-spacing: .08em; text-transform: lowercase; }
     `;
     const root = document.documentElement;
     root.append(style);
     root.classList.add("sr-terminal");
     setTimeout(() => { if (!document.getElementById("sr-term")) root.classList.remove("sr-terminal"); }, 6000);
+
+    // A comment's or post's text, rebuilt as plain elements: paragraphs, emphasis, quotes, lists, code and
+    // links kept; pictures and video become a [image] / [video] link; Reddit's attributes and widgets dropped.
+    function srPlainText(source) {
+        const out = document.createElement("div");
+        out.className = "sr-text";
+        if (!source) return out;
+        const KEEP = new Set(["P", "A", "EM", "I", "STRONG", "B", "BLOCKQUOTE", "UL", "OL", "LI", "CODE", "PRE",
+                              "BR", "SUP", "SUB", "DEL", "S", "H1", "H2", "H3", "H4", "H5", "H6", "HR", "TABLE",
+                              "THEAD", "TBODY", "TR", "TH", "TD", "SPAN", "DIV"]);
+        const walk = (from, to) => {
+            for (const node of from.childNodes) {
+                if (node.nodeType === Node.TEXT_NODE) { to.append(node.textContent); continue; }
+                if (node.nodeType !== Node.ELEMENT_NODE) continue;
+                const tag = node.tagName;
+                if (tag === "IMG" || tag === "FIGURE" || tag === "VIDEO" || tag === "SHREDDIT-PLAYER" || tag === "SHREDDIT-PLAYER-2") {
+                    const media = node.closest("a")?.href || node.querySelector?.("img, source")?.src || node.src || "";
+                    if (to.closest?.("a") || !media) { to.append(tag === "VIDEO" ? "[video]" : "[image]"); continue; }
+                    const a = document.createElement("a");
+                    a.href = media;
+                    a.textContent = tag === "VIDEO" || tag.startsWith("SHREDDIT-PLAYER") ? "[video]" : "[image]";
+                    to.append(a);
+                    continue;
+                }
+                if (["SCRIPT", "STYLE", "BUTTON", "SVG", "TEMPLATE", "FACEPLATE-TRACKER"].includes(tag) && !node.textContent.trim()) continue;
+                if (["SCRIPT", "STYLE", "TEMPLATE", "SVG"].includes(tag)) continue;
+                if (!KEEP.has(tag)) { walk(node, to); continue; }
+                const el = document.createElement(tag === "DIV" || tag === "SPAN" ? (tag === "DIV" ? "div" : "span") : tag.toLowerCase());
+                if (tag === "A" && node.getAttribute("href")) el.href = node.href;
+                walk(node, el);
+                to.append(el);
+            }
+        };
+        walk(source, out);
+        return out;
+    }
+
 
     const el = (tag, { dataset, ...props } = {}, ...children) => {
         const node = document.createElement(tag);
@@ -210,6 +257,55 @@
         return true;
     }
 
+    // An article: the headline, its summary, a dim line of byline, date and section, then the text as plain
+    // paragraphs. Photos become a [photo] link with their caption; ads, asides, embedded widgets and "more from"
+    // links inside the text are left out. Only what NYT has put on the page: a cut-off article stays cut off.
+    function buildArticle(view) {
+        const headline = document.querySelector("h1[data-testid='headline']") || document.querySelector("article h1");
+        const body = document.querySelector("section[name='articleBody']");
+        if (!headline || !body) return false;
+        const out = el("article", { className: "sr-article" });
+        out.append(el("h1", { className: "sr-title", textContent: headline.textContent.trim() }));
+        const dek = document.querySelector("#article-summary");
+        if (dek?.textContent.trim()) out.append(el("p", { className: "sr-dek", textContent: dek.textContent.trim() }));
+        const byline = (document.querySelector(".byline-container p, [data-testid='byline'] p")?.textContent || "").replace(/\s+/g, " ").trim();
+        const when = document.querySelector("header time[datetime], article time[datetime]");
+        const date = when ? new Date(when.getAttribute("datetime")).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
+        out.append(el("div", { className: "sr-meta", textContent: [byline, date, sectionOf(window.location.href)].filter(Boolean).join(" · ") }));
+
+        const text = el("div", { className: "sr-text" });
+        const lead = headline.closest("header")?.querySelector("figure");
+        if (lead) text.append(photo(lead));
+        const SKIP = "aside, [data-testid^='Dropzone'], [data-testid*='recirc'], .interactive-content, [data-testid='inline-interactive'], nav, footer, [id^='NYT_'][data-testid='region'] section";
+        let paragraphs = 0;
+        for (const node of body.querySelectorAll("p, h2, h3, figure, blockquote, ul, ol")) {
+            if (node.closest(SKIP)) continue;
+            if (node.tagName === "FIGURE") { if (!node.parentElement.closest("figure")) text.append(photo(node)); continue; }
+            if (node.closest("figure, figcaption") || node.parentElement.closest("p, blockquote, ul, ol")) continue;
+            if (!node.textContent.trim()) continue;
+            if (node.tagName === "P") paragraphs += 1;
+            const tag = node.tagName.toLowerCase();
+            const block = document.createElement(["p", "h2", "h3", "blockquote", "ul", "ol"].includes(tag) ? tag : "p");
+            block.append(...srPlainText(node).childNodes);
+            text.append(block);
+        }
+        if (!paragraphs) return false;
+        out.append(text);
+        view.append(header("> nyt / article"), out, el("div", { className: "sr-end", textContent: "-- end --" }));
+        return true;
+    }
+
+    // A photo as a line: [photo], linking to the picture, then its caption (with the credit after a dot)
+    function photo(figure) {
+        const img = figure.querySelector("img");
+        const caption = (figure.querySelector("figcaption")?.textContent || img?.alt || "").replace(/\s+/g, " ").trim()
+            .replace(/\s*Credit\.{3}\s*/, " · ");
+        const line = el("span", { className: "sr-photo" });
+        const src = img?.currentSrc || img?.src || "";
+        line.append(src && !src.startsWith("data:") ? el("a", { href: src, textContent: "[photo]" }) : "[photo]", caption ? ` ${caption}` : "");
+        return line;
+    }
+
     function select(view, row) {
         view.querySelectorAll(".sr-sel").forEach((x) => x.classList.remove("sr-sel"));
         row.classList.add("sr-sel");
@@ -233,7 +329,7 @@
     function build() {
         if (built) return;
         const view = el("div", { id: "sr-term", tabIndex: -1 });
-        const ok = buildFront(view);
+        const ok = kind === "front" ? buildFront(view) : buildArticle(view);
         if (!ok) return false;
         built = true;
         const plain = el("button", { id: "sr-plain", type: "button", textContent: "[ plain ]" });
