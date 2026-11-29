@@ -1,0 +1,254 @@
+// ==UserScript==
+// @name         New York Times, plain
+// @namespace    http://tampermonkey.net/
+// @version      1.0
+// @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/nytimes-plain.user.js
+// @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/nytimes-plain.user.js
+// @description  The New York Times front page as plain monospace text in grays, like Simple Reddit's plain view: a list of headlines with their summaries and sections. Articles are left as they are.
+// @match        https://www.nytimes.com/*
+// @grant        none
+// @run-at       document-start
+// ==/UserScript==
+
+(function () {
+    "use strict";
+
+    // Pages that get the plain view: the front page and section fronts. Articles, and everything else (games,
+    // cooking, account, live blogs), stay as NYT draws them.
+    const path = window.location.pathname;
+    if (!(path === "/" || /^\/section\//.test(path))) return;
+
+    // Hidden from the first moment so NYT's page doesn't flash up; it comes back on its own if the plain view
+    // can't be built
+    const style = document.createElement("style");
+    style.textContent = `
+        /* The plain view: covers NYT's page */
+        html.sr-terminal, html.sr-terminal body { background: #0b0b0b !important; }
+        /* NYT's page under the list: out of sight and out of reach of the mouse, so nothing of it (a fixed
+           bar, an invisible layer on desktop) can catch a click meant for the list. It still loads posts. */
+        html.sr-terminal body { visibility: hidden !important; pointer-events: none !important; }
+        #sr-term {
+            position: fixed;
+            inset: 0;
+            z-index: 2147483000;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            background: #0b0b0b;
+            color: #c9c9c9;
+            font: 14px/1.55 ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+            -webkit-font-smoothing: antialiased;
+            padding: max(28px, env(safe-area-inset-top)) max(20px, 4vw) 48px;
+            outline: none;
+        }
+        #sr-term a { color: inherit; text-decoration: none; }
+        #sr-term .sr-head {
+            display: flex;
+            align-items: baseline;
+            gap: 2.5ch;
+            max-width: 88ch;
+            margin: 0 auto 18px;
+            padding-bottom: 10px;
+            border-bottom: 1px dashed #2a2a2a;
+            color: #6f6f6f;
+        }
+        #sr-term .sr-prompt { color: #e6e6e6; }
+        #sr-term .sr-prompt::after { content: "_"; margin-left: .2ch; animation: sr-blink 1.1s steps(1) infinite; }
+        #sr-term .sr-sorts { display: flex; gap: 1.5ch; }
+        #sr-term .sr-sorts a:hover, #sr-term .sr-home:hover { color: #e6e6e6; }
+        #sr-term .sr-sorts .sr-on { color: #e6e6e6; text-decoration: underline; text-underline-offset: 4px; }
+        #sr-term .sr-home { margin-left: auto; }
+        #sr-term .sr-button { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+        #sr-term .sr-list { list-style: none; max-width: 88ch; margin: 0 auto; padding: 0; }
+        #sr-term .sr-list a {
+            display: grid;
+            grid-template-columns: max-content 1fr;
+            column-gap: 2ch;
+            padding: 6px 1ch;
+            border-left: 1px solid transparent;
+        }
+        #sr-term .sr-score { grid-row: span 2; color: #6f6f6f; white-space: pre; font-variant-numeric: tabular-nums; }
+        #sr-term .sr-title { color: #d6d6d6; overflow-wrap: anywhere; }
+        #sr-term .sr-meta { color: #5e5e5e; font-size: 12px; }
+        #sr-term .sr-sel a { background: #141414; border-left-color: #8a8a8a; }
+        #sr-term .sr-sel .sr-title { color: #ffffff; }
+        #sr-term a:visited .sr-title { color: #8c8c8c; }
+        #sr-term .sr-end { max-width: 88ch; margin: 18px auto 0; color: #4f4f4f; text-align: center; }
+        /* Terminal post page */
+        #sr-term .sr-post { max-width: 88ch; margin: 0 auto 22px; padding: 0 1ch 18px; border-bottom: 1px dashed #2a2a2a; }
+        #sr-term .sr-post .sr-title { margin: 0 0 4px; font: inherit; font-size: 16px; font-weight: 600; color: #f0f0f0; overflow-wrap: anywhere; }
+        #sr-term .sr-post .sr-link { display: inline-block; margin-top: 8px; color: #9a9a9a; text-decoration: underline; text-underline-offset: 3px; }
+        #sr-term .sr-text { color: #c4c4c4; overflow-wrap: anywhere; }
+        #sr-term .sr-text p, #sr-term .sr-text ul, #sr-term .sr-text ol, #sr-term .sr-text pre, #sr-term .sr-text blockquote, #sr-term .sr-text table { margin: .5em 0; }
+        #sr-term .sr-text a { color: #e0e0e0; text-decoration: underline; text-decoration-color: #555; text-underline-offset: 3px; }
+        #sr-term .sr-text blockquote { margin-left: 0; padding-left: 1.5ch; border-left: 1px solid #3a3a3a; color: #9a9a9a; }
+        #sr-term .sr-text ul, #sr-term .sr-text ol { padding-left: 3ch; }
+        #sr-term .sr-text code, #sr-term .sr-text pre { font: inherit; color: #e6e6e6; }
+        #sr-term .sr-text pre { white-space: pre-wrap; padding-left: 1.5ch; border-left: 1px solid #2a2a2a; }
+        #sr-term .sr-text h1, #sr-term .sr-text h2, #sr-term .sr-text h3, #sr-term .sr-text h4 { font: inherit; font-weight: 600; color: #e6e6e6; margin: .8em 0 .3em; }
+        #sr-term .sr-text table { border-collapse: collapse; }
+        #sr-term .sr-text td, #sr-term .sr-text th { padding: 0 1ch; border: 1px solid #2a2a2a; }
+        #sr-term .sr-thread { max-width: 88ch; margin: 0 auto; }
+        #sr-term .sr-c, #sr-term .sr-more {
+            margin-left: calc(var(--depth, 0) * 2.5ch);
+            padding: 6px 1ch 6px 1.5ch;
+            border-left: 1px solid #262626;
+        }
+        #sr-term .sr-c[data-depth="0"] { border-left-color: #333; margin-top: 10px; }
+        #sr-term .sr-c .sr-meta { cursor: pointer; user-select: none; }
+        #sr-term .sr-c .sr-meta:hover { color: #9a9a9a; }
+        #sr-term .sr-fold::before { content: "[-] "; }
+        #sr-term .sr-folded .sr-fold::before { content: "[+] "; }
+        #sr-term .sr-folded > .sr-text { display: none; }
+        #sr-term .sr-c.sr-sel { border-left-color: #8a8a8a; background: #121212; }
+        #sr-term .sr-more a { color: #5e5e5e; font-size: 12px; }
+        #sr-term .sr-more a:hover { color: #9a9a9a; }
+        #sr-term [hidden] { display: none !important; }
+        /* "open on NYT": NYT's own page back, and a way back to plain */
+        html.sr-show-reddit #sr-term { display: none; }
+        html.sr-show-reddit body { visibility: visible !important; pointer-events: auto !important; }
+        #sr-plain { display: none; }
+        html.sr-show-reddit #sr-plain {
+            display: block;
+            position: fixed;
+            right: 14px;
+            bottom: 14px;
+            z-index: 2147483000;
+            padding: 6px 10px;
+            border: 1px solid #333;
+            border-radius: 0;
+            background: #0b0b0b;
+            color: #c9c9c9;
+            font: 13px ui-monospace, "SF Mono", Menlo, monospace;
+            cursor: pointer;
+        }
+        @media (max-width: 600px) {
+            #sr-term { font-size: 13px; padding-left: 12px; padding-right: 12px; }
+            #sr-term .sr-head { gap: 1.5ch; }
+            #sr-term .sr-list a { column-gap: 1.2ch; padding-left: .5ch; padding-right: .5ch; }
+            #sr-term .sr-c, #sr-term .sr-more { margin-left: calc(var(--depth, 0) * 1.2ch); padding-left: 1ch; }
+        }
+        #sr-term .sr-rows { max-width: 88ch; margin: 0 auto; }
+        #sr-term a.sr-title:visited { color: #8c8c8c; }
+        #sr-term .sr-row { display: grid; grid-template-columns: max-content 1fr; column-gap: 2ch; padding: 6px 1ch; border-left: 1px solid transparent; }
+        #sr-term .sr-row .sr-meta a:hover, #sr-term .sr-row .sr-title:hover { color: #ffffff; }
+        #sr-term .sr-sel.sr-row { background: #141414; border-left-color: #8a8a8a; }
+        #sr-term .sr-sel .sr-title { color: #ffffff; }
+        #sr-term .sr-more-link { display: block; max-width: 88ch; margin: 14px auto 0; text-align: center; color: #9a9a9a; }
+        #sr-term .sr-more-link:hover { color: #e6e6e6; }
+        #sr-term .sr-reddit { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+        #sr-term .sr-reddit:hover { color: #e6e6e6; }
+        @keyframes sr-blink { 50% { opacity: 0; } }
+        #sr-term .sr-row { grid-template-columns: 1fr; }
+        #sr-term .sr-kicker { color: #6f6f6f; }
+        #sr-term .sr-summary { color: #8f8f8f; font-size: 13px; margin-top: 2px; }
+        #sr-term .sr-section-head { max-width: 88ch; margin: 22px auto 6px; padding: 0 1ch; color: #6f6f6f; font-size: 12px; letter-spacing: .08em; text-transform: lowercase; }
+    `;
+    const root = document.documentElement;
+    root.append(style);
+    root.classList.add("sr-terminal");
+    setTimeout(() => { if (!document.getElementById("sr-term")) root.classList.remove("sr-terminal"); }, 6000);
+
+    const el = (tag, { dataset, ...props } = {}, ...children) => {
+        const node = document.createElement(tag);
+        Object.assign(node, props);
+        Object.assign(node.dataset, dataset || {});
+        node.append(...children.filter((c) => c !== null && c !== undefined && c !== ""));
+        return node;
+    };
+
+    const SECTIONS = [["home", "/"], ["world", "/section/world"], ["u.s.", "/section/us"], ["politics", "/section/politics"],
+                      ["business", "/section/business"], ["opinion", "/section/opinion"]];
+
+    function header(prompt) {
+        const sorts = el("span", { className: "sr-sorts" });
+        for (const [label, href] of SECTIONS) {
+            sorts.append(el("a", { href, textContent: label, className: href === path ? "sr-on" : "" }));
+        }
+        const original = el("button", { type: "button", className: "sr-home sr-reddit", textContent: "open on NYT" });
+        original.addEventListener("click", () => root.classList.add("sr-show-reddit"));
+        return el("div", { className: "sr-head" }, el("span", { className: "sr-prompt", textContent: prompt }), sorts, original);
+    }
+
+    // The section an article's address puts it in: /2026/11/29/us/politics/... -> us / politics
+    function sectionOf(href) {
+        try {
+            const parts = new URL(href).pathname.split("/").filter(Boolean);
+            const at = parts.findIndex((p) => /^\d{2}$/.test(p) && parts.indexOf(p) === 2);
+            const rest = parts.slice(3, -1);
+            return rest.length ? rest.join(" / ").replace(/^us\b/, "u.s.").replace(/nyregion/, "n.y.") : "";
+        } catch { return ""; }
+    }
+
+    // The front page (or a section front): each story once, in the page's order, as a headline with a dim line of
+    // its section, summary and reading time
+    function buildFront(view) {
+        const seen = new Set();
+        const rows = [];
+        for (const link of document.querySelectorAll("a[href]")) {
+            const href = link.href.split(/[?#]/)[0];
+            if (!/^https:\/\/www\.nytimes\.com\/(?:\d{4}\/\d\d\/\d\d|athletic\/\d+)\//.test(href) || seen.has(href)) continue;
+            const headline = link.querySelector("p, h2, h3, h4") || (link.closest("h2, h3, h4") ? link : null);
+            const text = (headline?.textContent || "").replace(/\s+/g, " ").trim();
+            if (text.length < 12) continue;  // pictures, "534 comments" and other links to the same story
+            seen.add(href);
+            const story = link.closest("article, li, section") || link.parentElement;
+            const summary = story?.querySelector(".summary-class, p[class*='summary']")?.textContent.trim() || "";
+            const read = story?.querySelector("[data-ttr]")?.textContent.trim() || "";
+            const meta = [sectionOf(href), read].filter(Boolean).join(" · ");
+            rows.push(el("div", { className: "sr-row" },
+                el("a", { className: "sr-title", href, textContent: text }),
+                summary ? el("span", { className: "sr-summary", textContent: summary }) : "",
+                meta ? el("span", { className: "sr-meta", textContent: meta }) : ""));
+        }
+        if (!rows.length) return false;
+        rows[0].classList.add("sr-sel");
+        rows.forEach((r) => r.addEventListener("mouseenter", () => select(view, r)));
+        const label = SECTIONS.find(([, href]) => href === path)?.[0];
+        view.append(header(label && label !== "home" ? `> nyt / ${label}` : "> the new york times"),
+            el("div", { className: "sr-rows" }, ...rows),
+            el("div", { className: "sr-end", textContent: `-- ${rows.length} stories --` }));
+        return true;
+    }
+
+    function select(view, row) {
+        view.querySelectorAll(".sr-sel").forEach((x) => x.classList.remove("sr-sel"));
+        row.classList.add("sr-sel");
+    }
+
+    function onKey(event, view) {
+        if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+        const rows = [...view.querySelectorAll(".sr-row")];
+        if (!rows.length) return;
+        const current = view.querySelector(".sr-sel");
+        const at = rows.indexOf(current);
+        const go = (row) => { if (row) { select(view, row); row.scrollIntoView({ block: "nearest" }); } };
+        if (event.key === "j" || event.key === "ArrowDown") go(rows[at + 1]);
+        else if (event.key === "k" || event.key === "ArrowUp") go(rows[at - 1]);
+        else if (event.key === "Enter" && current) window.location.href = current.querySelector(".sr-title").href;
+        else return;
+        event.preventDefault();
+    }
+
+    let built = false;
+    function build() {
+        if (built) return;
+        const view = el("div", { id: "sr-term", tabIndex: -1 });
+        const ok = buildFront(view);
+        if (!ok) return false;
+        built = true;
+        const plain = el("button", { id: "sr-plain", type: "button", textContent: "[ plain ]" });
+        plain.addEventListener("click", () => root.classList.remove("sr-show-reddit"));
+        root.append(view, plain);
+        view.focus({ preventScroll: true });
+        document.addEventListener("keydown", (event) => {
+            if (root.classList.contains("sr-show-reddit") || event.target.closest?.("input, textarea, [contenteditable]")) return;
+            onKey(event, view);
+        });
+        return true;
+    }
+
+    // NYT draws much of its page with scripts after it loads, so try when the page is ready and again shortly after
+    const attempt = () => { if (!build()) setTimeout(() => build() || root.classList.remove("sr-terminal"), 1500); };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", attempt);
+    else attempt();
+})();

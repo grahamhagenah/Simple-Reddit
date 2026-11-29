@@ -53,6 +53,18 @@ https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/hacker-news-p
 
 ---
 
+# New York Times, plain
+
+`nytimes-plain.user.js` draws the New York Times front page and section fronts (World, U.S., Politics and so on)
+the same way: each story once, in NYT's order, as its headline, its one-line summary when there is one, and a
+dim line of section and reading time. No photos, video, ads, games or promos. j/k move and Enter opens;
+"open on NYT" shows NYT's own page and "[ plain ]" comes back. Articles, and every other page, are left as NYT
+draws them. If it can't read the page, NYT's own stays.
+
+https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/nytimes-plain.user.js
+
+---
+
 # LessWrong Dark
 
 `lesswrong-dark.user.js` gives LessWrong a dark theme, keeping photos and diagrams in their real colors. It
