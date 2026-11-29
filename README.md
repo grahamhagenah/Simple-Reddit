@@ -12,7 +12,8 @@ A userscript that makes Reddit less addictive:
   even in a tab already open, and the home page's search says it's closed. Posts and user pages still open
 - Posts and user pages still open directly, so links people send you work
 - Covers www., old., new., np. and sh.reddit.com
-- Compact, title-only feeds that stop after 25 posts, with no votes, comment counts, flair or share buttons
+- A subreddit's feed as a plain terminal-style list in grays: score, title, and a dim line of who, when and how
+  many comments. No images or buttons; j/k move and Enter opens. It stops after 25 posts
 - Muted image colors, no create-post button, no related communities
 - A gentle "time's up" screen after 20 minutes on Reddit, counted the same way as the calendar (idle time doesn't count)
 - Keeps a record of time on Reddit per day, which the home page shows as a calendar. It counts time with a

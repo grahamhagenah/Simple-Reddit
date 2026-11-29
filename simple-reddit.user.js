@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.4
+// @version      5.5
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -228,6 +228,60 @@
         /* Muted media: color is a big part of what makes the feed grabby */
         img, video, shreddit-player, shreddit-player-2, gallery-carousel, shreddit-aspect-ratio {
             filter: saturate(${CONFIG.imageSaturation}) !important;
+        }
+
+        /* Terminal feed: covers Reddit's page on a subreddit's feed (see TERMINAL FEED) */
+        html.sr-terminal, html.sr-terminal body { background: #0b0b0b !important; }
+        #sr-term {
+            position: fixed;
+            inset: 0;
+            z-index: 90;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            background: #0b0b0b;
+            color: #c9c9c9;
+            font: 14px/1.55 ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+            -webkit-font-smoothing: antialiased;
+            padding: max(28px, env(safe-area-inset-top)) max(20px, 4vw) 48px;
+            outline: none;
+        }
+        #sr-term a { color: inherit; text-decoration: none; }
+        #sr-term .sr-head {
+            display: flex;
+            align-items: baseline;
+            gap: 2.5ch;
+            max-width: 88ch;
+            margin: 0 auto 18px;
+            padding-bottom: 10px;
+            border-bottom: 1px dashed #2a2a2a;
+            color: #6f6f6f;
+        }
+        #sr-term .sr-prompt { color: #e6e6e6; }
+        #sr-term .sr-prompt::after { content: "_"; margin-left: .2ch; animation: sr-blink 1.1s steps(1) infinite; }
+        #sr-term .sr-sorts { display: flex; gap: 1.5ch; }
+        #sr-term .sr-sorts a:hover, #sr-term .sr-home:hover { color: #e6e6e6; }
+        #sr-term .sr-sorts .sr-on { color: #e6e6e6; text-decoration: underline; text-underline-offset: 4px; }
+        #sr-term .sr-home { margin-left: auto; }
+        #sr-term .sr-list { list-style: none; max-width: 88ch; margin: 0 auto; padding: 0; }
+        #sr-term .sr-list a {
+            display: grid;
+            grid-template-columns: max-content 1fr;
+            column-gap: 2ch;
+            padding: 6px 1ch;
+            border-left: 1px solid transparent;
+        }
+        #sr-term .sr-score { grid-row: span 2; color: #6f6f6f; white-space: pre; font-variant-numeric: tabular-nums; }
+        #sr-term .sr-title { color: #d6d6d6; overflow-wrap: anywhere; }
+        #sr-term .sr-meta { color: #5e5e5e; font-size: 12px; }
+        #sr-term .sr-sel a { background: #141414; border-left-color: #8a8a8a; }
+        #sr-term .sr-sel .sr-title { color: #ffffff; }
+        #sr-term a:visited .sr-title { color: #8c8c8c; }
+        #sr-term .sr-end { max-width: 88ch; margin: 18px auto 0; color: #4f4f4f; text-align: center; }
+        @keyframes sr-blink { 50% { opacity: 0; } }
+        @media (max-width: 600px) {
+            #sr-term { font-size: 13px; padding-left: 12px; padding-right: 12px; }
+            #sr-term .sr-head { gap: 1.5ch; }
+            #sr-term .sr-list a { column-gap: 1.2ch; padding-left: .5ch; padding-right: .5ch; }
         }
 
         #shreddit-media-lightbox {
@@ -581,6 +635,153 @@
     }
 
     // =====================================================================
+    // TERMINAL FEED: a subreddit's feed drawn as plain monospace lines, in
+    // grays, over Reddit's own page: score, title, and a dim line of who,
+    // when and how many comments. No images, no buttons. Reddit's page stays
+    // underneath, out of sight, and is scrolled behind the scenes so it keeps
+    // loading posts up to the feed cap. j/k move, Enter opens.
+    // (Self-contained between the TERMINAL FEED markers, so it can be tried
+    // on a saved copy of a subreddit page.)
+    // TERMINAL FEED START
+    function terminalFeed({ sub, sort, cap, homeUrl }) {
+        const root = document.documentElement;
+        if (!root || !document.body) return;
+        root.classList.add("sr-terminal");
+
+        let view = document.getElementById("sr-term");
+        if (!view) {
+            view = document.createElement("div");
+            view.id = "sr-term";
+            view.tabIndex = -1;
+            const head = document.createElement("div");
+            head.className = "sr-head";
+            const prompt = document.createElement("span");
+            prompt.className = "sr-prompt";
+            prompt.textContent = `> r/${sub}`;
+            const sorts = document.createElement("span");
+            sorts.className = "sr-sorts";
+            for (const [label, path] of [["hot", ""], ["new", "new/"], ["top", "top/"]]) {
+                const a = document.createElement("a");
+                a.textContent = label;
+                a.href = `/r/${sub}/${path}`;
+                if ((sort || "hot") === label) a.className = "sr-on";
+                sorts.append(a);
+            }
+            const home = document.createElement("a");
+            home.className = "sr-home";
+            home.href = homeUrl;
+            home.textContent = "~ home";
+            head.append(prompt, sorts, home);
+            const list = document.createElement("ol");
+            list.className = "sr-list";
+            const end = document.createElement("div");
+            end.className = "sr-end";
+            view.append(head, list, end);
+            root.append(view);  // outside <body>, so Reddit's own page and its styles leave it alone
+            view.addEventListener("keydown", onKey);
+            document.addEventListener("keydown", (event) => { if (!event.target.closest?.("input, textarea, [contenteditable]")) onKey(event); });
+            view.focus({ preventScroll: true });
+        }
+
+        // The posts loaded so far, in order, once each, up to the cap (ads are another element, so never here)
+        const seen = new Set();
+        const posts = [];
+        for (const post of document.querySelectorAll("shreddit-post[post-title]")) {
+            const id = post.getAttribute("id") || post.getAttribute("permalink");
+            if (seen.has(id) || post.closest("#sr-term")) continue;
+            seen.add(id);
+            posts.push(post);
+            if (posts.length >= cap) break;
+        }
+
+        const list = view.querySelector(".sr-list");
+        if (list.childElementCount !== posts.length) {
+            const scoreWidth = Math.max(3, ...posts.map((p) => short(p.getAttribute("score")).length));
+            list.replaceChildren(...posts.map((post) => row(post, scoreWidth)));
+            if (!list.querySelector(".sr-sel") && list.firstElementChild) list.firstElementChild.classList.add("sr-sel");
+        }
+
+        const full = posts.length >= cap;
+        view.querySelector(".sr-end").textContent = full ? `-- ${cap} posts. that's the feed. --`
+            : posts.length ? "-- loading --" : "-- nothing here yet --";
+
+        // Keep Reddit's page loading behind the scenes until the cap, by scrolling it to its end
+        if (!full) {
+            const now = Date.now();
+            terminalFeed.tries = terminalFeed.count === posts.length ? (terminalFeed.tries || 0) : 0;
+            terminalFeed.count = posts.length;
+            if (now - (terminalFeed.last || 0) > 700 && terminalFeed.tries < 6) {
+                terminalFeed.last = now;
+                terminalFeed.tries += 1;
+                window.scrollTo(0, document.documentElement.scrollHeight);
+            }
+            if (terminalFeed.tries >= 6) view.querySelector(".sr-end").textContent = `-- ${posts.length} posts --`;
+        }
+
+        function short(n) {
+            const v = Number(n) || 0;
+            return v >= 10000 ? `${Math.round(v / 1000)}k` : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : String(v);
+        }
+
+        function ago(stamp) {
+            const minutes = Math.max(0, (Date.now() - Date.parse(stamp)) / 60000);
+            if (!isFinite(minutes)) return "";
+            if (minutes < 60) return `${Math.max(1, Math.round(minutes))}m`;
+            if (minutes < 60 * 24) return `${Math.round(minutes / 60)}h`;
+            if (minutes < 60 * 24 * 60) return `${Math.round(minutes / 60 / 24)}d`;
+            return `${Math.round(minutes / 60 / 24 / 30)}mo`;
+        }
+
+        function row(post, scoreWidth) {
+            const get = (name) => post.getAttribute(name) || "";
+            const li = document.createElement("li");
+            const a = document.createElement("a");
+            a.href = get("permalink");
+            const score = document.createElement("span");
+            score.className = "sr-score";
+            score.textContent = short(get("score")).padStart(scoreWidth, " ");
+            const title = document.createElement("span");
+            title.className = "sr-title";
+            title.textContent = get("post-title");
+            const meta = document.createElement("span");
+            meta.className = "sr-meta";
+            const comments = Number(get("comment-count")) || 0;
+            const domain = get("domain");
+            meta.textContent = [
+                `u/${get("author")}`, ago(get("created-timestamp")),
+                `${comments} comment${comments === 1 ? "" : "s"}`,
+                domain && !domain.startsWith("self.") ? domain : "",
+            ].filter(Boolean).join(" · ");
+            a.append(score, title, meta);
+            li.append(a);
+            li.addEventListener("mouseenter", () => select(li));
+            return li;
+        }
+
+        function select(li) {
+            if (!li) return;
+            view.querySelectorAll(".sr-sel").forEach((x) => x.classList.remove("sr-sel"));
+            li.classList.add("sr-sel");
+        }
+
+        function onKey(event) {
+            if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+            const current = view.querySelector(".sr-sel");
+            if (event.key === "j" || event.key === "ArrowDown") {
+                const next = current?.nextElementSibling;
+                if (next) { select(next); next.scrollIntoView({ block: "nearest" }); }
+            } else if (event.key === "k" || event.key === "ArrowUp") {
+                const prev = current?.previousElementSibling;
+                if (prev) { select(prev); prev.scrollIntoView({ block: "nearest" }); }
+            } else if ((event.key === "Enter" || event.key === "o") && current) {
+                window.location.href = current.querySelector("a").href;
+            } else return;
+            event.preventDefault();
+        }
+    }
+    // TERMINAL FEED END
+
+    // =====================================================================
     // RUN LOOP: at most once per animation frame
     // =====================================================================
     let scheduled = false;
@@ -588,6 +789,11 @@
         scheduled = false;
         applyBlockState();
         capFeed();
+        const sub = feedSubreddit();
+        const sortMatch = window.location.pathname.match(/^\/r\/[^/]+\/(new|top|hot|rising|controversial)\b/);
+        if (sub && !/\/search\b/.test(window.location.pathname)) {
+            terminalFeed({ sub, sort: sortMatch ? sortMatch[1] : "hot", cap: CONFIG.maxPostsPerFeed || 25, homeUrl: CONFIG.homeUrl });
+        }
         hideFeedAboutTabs();
         hideRelatedCommunities();
         quietPostActions();
