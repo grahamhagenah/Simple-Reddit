@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.9
+// @version      5.10
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -62,6 +62,7 @@
             if (!document.documentElement) return;
             document.documentElement.dataset.redditUsage = JSON.stringify(GM_getValue(USAGE_KEY, {}));
             document.documentElement.dataset.redditLimit = String(CONFIG.dailyLimitMinutes);
+            document.documentElement.dataset.redditPlainProblem = JSON.stringify(GM_getValue("plainViewProblem", null));
             document.dispatchEvent(new Event("reddit-usage"));
         };
         // Now if the page has started, and again once it's loaded, whichever way the script was injected
@@ -328,6 +329,18 @@
             color: #c9c9c9;
             font: 13px ui-monospace, "SF Mono", Menlo, monospace;
             cursor: pointer;
+        }
+        #sr-failed {
+            position: fixed;
+            right: 14px;
+            bottom: 14px;
+            z-index: 2147483000;
+            padding: 6px 10px;
+            border: 1px solid #333;
+            background: #0b0b0b;
+            color: #9a9a9a;
+            font: 12px ui-monospace, "SF Mono", Menlo, monospace;
+            pointer-events: none;
         }
         @keyframes sr-blink { 50% { opacity: 0; } }
         @media (max-width: 600px) {
@@ -779,6 +792,7 @@
             view = document.createElement("div");
             view.id = "sr-term";
             view.dataset.page = `feed:${sub}/${sort || "hot"}`;
+            view.dataset.started = String(Date.now());
             view.tabIndex = -1;
             const head = document.createElement("div");
             head.className = "sr-head";
@@ -828,6 +842,9 @@
             if (!list.querySelector(".sr-sel") && list.firstElementChild) list.firstElementChild.classList.add("sr-sel");
         }
 
+        // Nothing to show after a few seconds: Reddit's page has changed in a way this can't read
+        if (!posts.length && Date.now() - Number(view.dataset.started) > 5000) return "failed";
+
         const full = posts.length >= cap;
         view.querySelector(".sr-end").textContent = full ? `-- ${cap} posts. that's the feed. --`
             : posts.length ? "-- loading --" : "-- nothing here yet --";
@@ -844,6 +861,7 @@
             }
             if (terminalFeed.tries >= 6) view.querySelector(".sr-end").textContent = `-- ${posts.length} posts --`;
         }
+        return posts.length ? "working" : "waiting";
 
         function row(post, scoreWidth) {
             const get = (name) => post.getAttribute(name) || "";
@@ -908,6 +926,7 @@
             view = document.createElement("div");
             view.id = "sr-term";
             view.dataset.page = `post:${window.location.pathname}`;
+            view.dataset.started = String(Date.now());
             view.tabIndex = -1;
             const sub = (post?.getAttribute("subreddit-prefixed-name") || window.location.pathname.match(/^\/r\/[^/]+/)?.[0]?.slice(1) || "").replace(/^\/?/, "");
             const head = document.createElement("div");
@@ -949,6 +968,8 @@
             });
             view.focus({ preventScroll: true });
         }
+
+        if (!post) return Date.now() - Number(view.dataset.started) > 5000 ? "failed" : "waiting";
 
         // The post, once
         const top = view.querySelector(".sr-post");
@@ -1016,6 +1037,7 @@
                 window.scrollTo(0, document.documentElement.scrollHeight);
             }
         }
+        return "working";
 
         function commentRow(c, op, isFolded) {
             const get = (name) => c.getAttribute(name) || "";
@@ -1113,6 +1135,36 @@
     }, true);
 
     // =====================================================================
+    // WHEN THE PLAIN VIEW CAN'T READ REDDIT'S PAGE: it steps aside for
+    // Reddit's own page, with a small note, and the script remembers, so the
+    // home page can say the plain view needs fixing. The gate, limits and
+    // timers don't depend on Reddit's page and keep working either way.
+    // =====================================================================
+    const PROBLEM_KEY = "plainViewProblem";
+    let plainFailedOn = null;
+    let plainCleared = false;
+
+    function plainViewFailed(page, kind) {
+        plainFailedOn = page;
+        document.getElementById("sr-term")?.remove();
+        document.getElementById("sr-plain")?.remove();
+        document.documentElement.classList.remove("sr-terminal", "sr-show-reddit");
+        const note = document.createElement("div");
+        note.id = "sr-failed";
+        note.textContent = "[plain view couldn't read this page]";
+        document.documentElement.append(note);
+        setTimeout(() => note.remove(), 8000);
+        const before = GM_getValue(PROBLEM_KEY, null);
+        GM_setValue(PROBLEM_KEY, { since: before?.since || new Date().toISOString(), last: new Date().toISOString(), kind });
+    }
+
+    function plainViewWorks() {
+        if (plainCleared) return;
+        plainCleared = true;
+        if (GM_getValue(PROBLEM_KEY, null)) GM_setValue(PROBLEM_KEY, null);
+    }
+
+    // =====================================================================
     // RUN LOOP: at most once per animation frame
     // =====================================================================
     let scheduled = false;
@@ -1128,8 +1180,12 @@
             document.getElementById("sr-plain")?.remove();
             document.documentElement.classList.remove("sr-terminal", "sr-show-reddit");
         }
-        if (onFeed) terminalFeed({ sub, sort, cap: CONFIG.maxPostsPerFeed || 25, homeUrl: CONFIG.homeUrl });
-        else if (onPost) terminalPost({ homeUrl: CONFIG.homeUrl });
+        if (page && page !== plainFailedOn) {
+            const status = onFeed ? terminalFeed({ sub, sort, cap: CONFIG.maxPostsPerFeed || 25, homeUrl: CONFIG.homeUrl })
+                                  : terminalPost({ homeUrl: CONFIG.homeUrl });
+            if (status === "working") plainViewWorks();
+            else if (status === "failed") plainViewFailed(page, onFeed ? "subreddit" : "post");
+        }
         hideFeedAboutTabs();
         hideRelatedCommunities();
         quietPostActions();

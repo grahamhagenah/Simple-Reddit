@@ -18,6 +18,10 @@ A userscript that makes Reddit less addictive:
   Click a comment's dim line (or j/k and Enter) to fold its replies; replies Reddit hasn't loaded link to
   that part of the thread. Reading only: "open on Reddit" shows Reddit's own page for voting or replying,
   and "[ plain ]" comes back
+- If Reddit changes its page so the plain view can't find any posts (or a post page has no post) within 5
+  seconds, it steps aside for Reddit's own page with a small note, and the home page says the plain view
+  needs fixing until it works again. The gate, limits and timers go by addresses and the browser, not
+  Reddit's page, so they keep working either way
 - Muted image colors, no create-post button, no related communities
 - A gentle "time's up" screen after 20 minutes on Reddit, counted the same way as the calendar (idle time doesn't count)
 - Keeps a record of time on Reddit per day, which the home page shows as a calendar. It counts time with a
