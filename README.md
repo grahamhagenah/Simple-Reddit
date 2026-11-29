@@ -14,6 +14,10 @@ A userscript that makes Reddit less addictive:
 - Covers www., old., new., np. and sh.reddit.com
 - A subreddit's feed as a plain terminal-style list in grays: score, title, and a dim line of who, when and how
   many comments. No images or buttons; j/k move and Enter opens. It stops after 25 posts
+- A post and its comments the same way: the post's text, then the thread indented by depth with thin guides.
+  Click a comment's dim line (or j/k and Enter) to fold its replies; replies Reddit hasn't loaded link to
+  that part of the thread. Reading only: "open on Reddit" shows Reddit's own page for voting or replying,
+  and "[ plain ]" comes back
 - Muted image colors, no create-post button, no related communities
 - A gentle "time's up" screen after 20 minutes on Reddit, counted the same way as the calendar (idle time doesn't count)
 - Keeps a record of time on Reddit per day, which the home page shows as a calendar. It counts time with a

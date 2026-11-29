@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.7
+// @version      5.9
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -265,6 +265,7 @@
         #sr-term .sr-sorts a:hover, #sr-term .sr-home:hover { color: #e6e6e6; }
         #sr-term .sr-sorts .sr-on { color: #e6e6e6; text-decoration: underline; text-underline-offset: 4px; }
         #sr-term .sr-home { margin-left: auto; }
+        #sr-term .sr-button { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
         #sr-term .sr-list { list-style: none; max-width: 88ch; margin: 0 auto; padding: 0; }
         #sr-term .sr-list a {
             display: grid;
@@ -280,11 +281,60 @@
         #sr-term .sr-sel .sr-title { color: #ffffff; }
         #sr-term a:visited .sr-title { color: #8c8c8c; }
         #sr-term .sr-end { max-width: 88ch; margin: 18px auto 0; color: #4f4f4f; text-align: center; }
+        /* Terminal post page */
+        #sr-term .sr-post { max-width: 88ch; margin: 0 auto 22px; padding: 0 1ch 18px; border-bottom: 1px dashed #2a2a2a; }
+        #sr-term .sr-post .sr-title { margin: 0 0 4px; font: inherit; font-size: 16px; font-weight: 600; color: #f0f0f0; overflow-wrap: anywhere; }
+        #sr-term .sr-post .sr-link { display: inline-block; margin-top: 8px; color: #9a9a9a; text-decoration: underline; text-underline-offset: 3px; }
+        #sr-term .sr-text { color: #c4c4c4; overflow-wrap: anywhere; }
+        #sr-term .sr-text p, #sr-term .sr-text ul, #sr-term .sr-text ol, #sr-term .sr-text pre, #sr-term .sr-text blockquote, #sr-term .sr-text table { margin: .5em 0; }
+        #sr-term .sr-text a { color: #e0e0e0; text-decoration: underline; text-decoration-color: #555; text-underline-offset: 3px; }
+        #sr-term .sr-text blockquote { margin-left: 0; padding-left: 1.5ch; border-left: 1px solid #3a3a3a; color: #9a9a9a; }
+        #sr-term .sr-text ul, #sr-term .sr-text ol { padding-left: 3ch; }
+        #sr-term .sr-text code, #sr-term .sr-text pre { font: inherit; color: #e6e6e6; }
+        #sr-term .sr-text pre { white-space: pre-wrap; padding-left: 1.5ch; border-left: 1px solid #2a2a2a; }
+        #sr-term .sr-text h1, #sr-term .sr-text h2, #sr-term .sr-text h3, #sr-term .sr-text h4 { font: inherit; font-weight: 600; color: #e6e6e6; margin: .8em 0 .3em; }
+        #sr-term .sr-text table { border-collapse: collapse; }
+        #sr-term .sr-text td, #sr-term .sr-text th { padding: 0 1ch; border: 1px solid #2a2a2a; }
+        #sr-term .sr-thread { max-width: 88ch; margin: 0 auto; }
+        #sr-term .sr-c, #sr-term .sr-more {
+            margin-left: calc(var(--depth, 0) * 2.5ch);
+            padding: 6px 1ch 6px 1.5ch;
+            border-left: 1px solid #262626;
+        }
+        #sr-term .sr-c[data-depth="0"] { border-left-color: #333; margin-top: 10px; }
+        #sr-term .sr-c .sr-meta { cursor: pointer; user-select: none; }
+        #sr-term .sr-c .sr-meta:hover { color: #9a9a9a; }
+        #sr-term .sr-fold::before { content: "[-] "; }
+        #sr-term .sr-folded .sr-fold::before { content: "[+] "; }
+        #sr-term .sr-folded > .sr-text { display: none; }
+        #sr-term .sr-c.sr-sel { border-left-color: #8a8a8a; background: #121212; }
+        #sr-term .sr-more a { color: #5e5e5e; font-size: 12px; }
+        #sr-term .sr-more a:hover { color: #9a9a9a; }
+        #sr-term [hidden] { display: none !important; }
+        /* "open on Reddit": Reddit's own page back, and a way back to plain */
+        html.sr-show-reddit #sr-term { display: none; }
+        html.sr-show-reddit body { visibility: visible !important; pointer-events: auto !important; }
+        #sr-plain { display: none; }
+        html.sr-show-reddit #sr-plain {
+            display: block;
+            position: fixed;
+            right: 14px;
+            bottom: 14px;
+            z-index: 2147483000;
+            padding: 6px 10px;
+            border: 1px solid #333;
+            border-radius: 0;
+            background: #0b0b0b;
+            color: #c9c9c9;
+            font: 13px ui-monospace, "SF Mono", Menlo, monospace;
+            cursor: pointer;
+        }
         @keyframes sr-blink { 50% { opacity: 0; } }
         @media (max-width: 600px) {
             #sr-term { font-size: 13px; padding-left: 12px; padding-right: 12px; }
             #sr-term .sr-head { gap: 1.5ch; }
             #sr-term .sr-list a { column-gap: 1.2ch; padding-left: .5ch; padding-right: .5ch; }
+            #sr-term .sr-c, #sr-term .sr-more { margin-left: calc(var(--depth, 0) * 1.2ch); padding-left: 1ch; }
         }
 
         #shreddit-media-lightbox {
@@ -424,6 +474,29 @@
     }
 
     whenRoot(() => document.documentElement.appendChild(style));
+
+    // Which plain view this page gets, if any: a subreddit's feed or a post
+    function plainPage() {
+        const sub = feedSubreddit();
+        const sortMatch = window.location.pathname.match(/^\/r\/[^/]+\/(new|top|hot|rising|controversial)\b/);
+        const onFeed = Boolean(sub) && !/\/search\b/.test(window.location.pathname);
+        const onPost = /^\/(r\/[^/]+\/)?comments\/[^/]+/.test(window.location.pathname);
+        const sort = sortMatch ? sortMatch[1] : "hot";
+        const page = onFeed ? `feed:${sub}/${sort}` : onPost ? `post:${window.location.pathname}` : null;
+        return { sub, sort, onFeed, onPost, page };
+    }
+
+    // On a page that gets the plain view, Reddit's page is hidden from the first moment, before anything of
+    // it is drawn, so it doesn't flash up while the plain view is being built. If the plain view hasn't
+    // appeared within a few seconds (something changed on Reddit's side), Reddit's page comes back rather
+    // than leaving a blank screen.
+    whenRoot(() => {
+        if (!plainPage().page) return;
+        document.documentElement.classList.add("sr-terminal");
+        setTimeout(() => {
+            if (!document.getElementById("sr-term")) document.documentElement.classList.remove("sr-terminal");
+        }, 5000);
+    });
 
     // =====================================================================
     // HOMEPAGE BLOCK
@@ -646,6 +719,56 @@
     // (Self-contained between the TERMINAL FEED markers, so it can be tried
     // on a saved copy of a subreddit page.)
     // TERMINAL FEED START
+    function srShort(n) {
+        const v = Number(n) || 0;
+        return v >= 10000 ? `${Math.round(v / 1000)}k` : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : String(v);
+    }
+
+    function srAgo(stamp) {
+        const minutes = Math.max(0, (Date.now() - Date.parse(stamp)) / 60000);
+        if (!isFinite(minutes)) return "";
+        if (minutes < 60) return `${Math.max(1, Math.round(minutes))}m`;
+        if (minutes < 60 * 24) return `${Math.round(minutes / 60)}h`;
+        if (minutes < 60 * 24 * 60) return `${Math.round(minutes / 60 / 24)}d`;
+        return `${Math.round(minutes / 60 / 24 / 30)}mo`;
+    }
+
+    // A comment's or post's text, rebuilt as plain elements: paragraphs, emphasis, quotes, lists, code and
+    // links kept; pictures and video become a [image] / [video] link; Reddit's attributes and widgets dropped.
+    function srPlainText(source) {
+        const out = document.createElement("div");
+        out.className = "sr-text";
+        if (!source) return out;
+        const KEEP = new Set(["P", "A", "EM", "I", "STRONG", "B", "BLOCKQUOTE", "UL", "OL", "LI", "CODE", "PRE",
+                              "BR", "SUP", "SUB", "DEL", "S", "H1", "H2", "H3", "H4", "H5", "H6", "HR", "TABLE",
+                              "THEAD", "TBODY", "TR", "TH", "TD", "SPAN", "DIV"]);
+        const walk = (from, to) => {
+            for (const node of from.childNodes) {
+                if (node.nodeType === Node.TEXT_NODE) { to.append(node.textContent); continue; }
+                if (node.nodeType !== Node.ELEMENT_NODE) continue;
+                const tag = node.tagName;
+                if (tag === "IMG" || tag === "FIGURE" || tag === "VIDEO" || tag === "SHREDDIT-PLAYER" || tag === "SHREDDIT-PLAYER-2") {
+                    const media = node.closest("a")?.href || node.querySelector?.("img, source")?.src || node.src || "";
+                    if (to.closest?.("a") || !media) { to.append(tag === "VIDEO" ? "[video]" : "[image]"); continue; }
+                    const a = document.createElement("a");
+                    a.href = media;
+                    a.textContent = tag === "VIDEO" || tag.startsWith("SHREDDIT-PLAYER") ? "[video]" : "[image]";
+                    to.append(a);
+                    continue;
+                }
+                if (["SCRIPT", "STYLE", "BUTTON", "SVG", "TEMPLATE", "FACEPLATE-TRACKER"].includes(tag) && !node.textContent.trim()) continue;
+                if (["SCRIPT", "STYLE", "TEMPLATE", "SVG"].includes(tag)) continue;
+                if (!KEEP.has(tag)) { walk(node, to); continue; }
+                const el = document.createElement(tag === "DIV" || tag === "SPAN" ? (tag === "DIV" ? "div" : "span") : tag.toLowerCase());
+                if (tag === "A" && node.getAttribute("href")) el.href = node.href;
+                walk(node, el);
+                to.append(el);
+            }
+        };
+        walk(source, out);
+        return out;
+    }
+
     function terminalFeed({ sub, sort, cap, homeUrl }) {
         const root = document.documentElement;
         if (!root || !document.body) return;
@@ -655,7 +778,7 @@
         if (!view) {
             view = document.createElement("div");
             view.id = "sr-term";
-            view.dataset.feed = `${sub}/${sort || "hot"}`;
+            view.dataset.page = `feed:${sub}/${sort || "hot"}`;
             view.tabIndex = -1;
             const head = document.createElement("div");
             head.className = "sr-head";
@@ -700,7 +823,7 @@
 
         const list = view.querySelector(".sr-list");
         if (list.childElementCount !== posts.length) {
-            const scoreWidth = Math.max(3, ...posts.map((p) => short(p.getAttribute("score")).length));
+            const scoreWidth = Math.max(3, ...posts.map((p) => srShort(p.getAttribute("score")).length));
             list.replaceChildren(...posts.map((post) => row(post, scoreWidth)));
             if (!list.querySelector(".sr-sel") && list.firstElementChild) list.firstElementChild.classList.add("sr-sel");
         }
@@ -722,20 +845,6 @@
             if (terminalFeed.tries >= 6) view.querySelector(".sr-end").textContent = `-- ${posts.length} posts --`;
         }
 
-        function short(n) {
-            const v = Number(n) || 0;
-            return v >= 10000 ? `${Math.round(v / 1000)}k` : v >= 1000 ? `${(v / 1000).toFixed(1)}k` : String(v);
-        }
-
-        function ago(stamp) {
-            const minutes = Math.max(0, (Date.now() - Date.parse(stamp)) / 60000);
-            if (!isFinite(minutes)) return "";
-            if (minutes < 60) return `${Math.max(1, Math.round(minutes))}m`;
-            if (minutes < 60 * 24) return `${Math.round(minutes / 60)}h`;
-            if (minutes < 60 * 24 * 60) return `${Math.round(minutes / 60 / 24)}d`;
-            return `${Math.round(minutes / 60 / 24 / 30)}mo`;
-        }
-
         function row(post, scoreWidth) {
             const get = (name) => post.getAttribute(name) || "";
             const li = document.createElement("li");
@@ -743,7 +852,7 @@
             a.href = get("permalink");
             const score = document.createElement("span");
             score.className = "sr-score";
-            score.textContent = short(get("score")).padStart(scoreWidth, " ");
+            score.textContent = srShort(get("score")).padStart(scoreWidth, " ");
             const title = document.createElement("span");
             title.className = "sr-title";
             title.textContent = get("post-title");
@@ -752,7 +861,7 @@
             const comments = Number(get("comment-count")) || 0;
             const domain = get("domain");
             meta.textContent = [
-                `u/${get("author")}`, ago(get("created-timestamp")),
+                `u/${get("author")}`, srAgo(get("created-timestamp")),
                 `${comments} comment${comments === 1 ? "" : "s"}`,
                 domain && !domain.startsWith("self.") ? domain : "",
             ].filter(Boolean).join(" · ");
@@ -783,6 +892,209 @@
             event.preventDefault();
         }
     }
+
+    // A post and its comments, as plain text: the title, a dim line, the post's text, then the thread indented
+    // by depth with thin guides. Clicking a comment's dim line, or Enter, folds its replies. Replies Reddit
+    // hasn't loaded show as a link to that thread on Reddit. "open on Reddit" shows Reddit's own page, for
+    // voting and replying, and "plain" comes back.
+    function terminalPost({ homeUrl }) {
+        const root = document.documentElement;
+        if (!root || !document.body) return;
+        const post = document.querySelector("shreddit-post[post-title]");
+        root.classList.add("sr-terminal");
+
+        let view = document.getElementById("sr-term");
+        if (!view) {
+            view = document.createElement("div");
+            view.id = "sr-term";
+            view.dataset.page = `post:${window.location.pathname}`;
+            view.tabIndex = -1;
+            const sub = (post?.getAttribute("subreddit-prefixed-name") || window.location.pathname.match(/^\/r\/[^/]+/)?.[0]?.slice(1) || "").replace(/^\/?/, "");
+            const head = document.createElement("div");
+            head.className = "sr-head";
+            const prompt = document.createElement("span");
+            prompt.className = "sr-prompt";
+            prompt.textContent = sub ? `> ${sub} / comments` : "> comments";
+            const back = document.createElement("a");
+            back.href = sub ? `/${sub}/` : homeUrl;
+            back.textContent = sub ? `< ${sub}` : "< back";
+            // A button, not a link: the list's links are all followed as page loads (see the click handler below)
+            const reddit = document.createElement("button");
+            reddit.type = "button";
+            reddit.className = "sr-home sr-button";
+            reddit.textContent = "open on Reddit";
+            reddit.addEventListener("click", () => root.classList.add("sr-show-reddit"));
+            head.append(prompt, back, reddit);
+            const top = document.createElement("article");
+            top.className = "sr-post";
+            const thread = document.createElement("div");
+            thread.className = "sr-thread";
+            const end = document.createElement("div");
+            end.className = "sr-end";
+            view.append(head, top, thread, end);
+            root.append(view);
+
+            // Back from Reddit's own page to the plain one
+            if (!document.getElementById("sr-plain")) {
+                const plain = document.createElement("button");
+                plain.id = "sr-plain";
+                plain.type = "button";
+                plain.textContent = "[ plain ]";
+                plain.addEventListener("click", () => root.classList.remove("sr-show-reddit"));
+                root.append(plain);
+            }
+            view.addEventListener("keydown", onKey);
+            document.addEventListener("keydown", (event) => {
+                if (!root.classList.contains("sr-show-reddit") && !event.target.closest?.("input, textarea, [contenteditable]")) onKey(event);
+            });
+            view.focus({ preventScroll: true });
+        }
+
+        // The post, once
+        const top = view.querySelector(".sr-post");
+        if (post && !top.childElementCount) {
+            const get = (name) => post.getAttribute(name) || "";
+            const title = document.createElement("h1");
+            title.className = "sr-title";
+            title.textContent = get("post-title");
+            const comments = Number(get("comment-count")) || 0;
+            const meta = document.createElement("div");
+            meta.className = "sr-meta";
+            meta.textContent = [`u/${get("author")}`, srAgo(get("created-timestamp")), `${srShort(get("score"))} points`,
+                                `${comments} comment${comments === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
+            top.append(title, meta);
+            const domain = get("domain"), href = get("content-href");
+            if (href && domain && !domain.startsWith("self.")) {
+                const link = document.createElement("a");
+                link.className = "sr-link";
+                link.href = href;
+                link.textContent = /^(i\.redd\.it|i\.imgur\.com)$/.test(domain) || get("post-type") === "image" ? `[image] ${domain}`
+                    : get("post-type") === "video" ? `[video] ${domain}` : `-> ${domain}`;
+                top.append(link);
+            }
+            const body = post.querySelector('[slot="text-body"] .md, [slot="text-body"]');
+            if (body) top.append(srPlainText(body));
+            top.dataset.author = get("author");
+        }
+
+        // The comments loaded so far, in thread order, redrawn when more arrive (folds kept)
+        // Comments and Reddit's "N more replies" markers together, in page order, which is thread order
+        const items = [...document.querySelectorAll("shreddit-comment[thingid], faceplate-partial[src*='more-comments']")]
+            .filter((x) => !x.closest("#sr-term"));
+        const comments = items.filter((x) => x.matches("shreddit-comment"));
+        const partials = items.filter((x) => !x.matches("shreddit-comment"));
+        const thread = view.querySelector(".sr-thread");
+        const key = `${comments.length}/${partials.length}`;
+        if (thread.dataset.key !== key) {
+            thread.dataset.key = key;
+            const folded = new Set([...thread.querySelectorAll(".sr-c.sr-folded")].map((c) => c.dataset.id));
+            const selected = thread.querySelector(".sr-sel")?.dataset.id;
+            const op = top.dataset.author;
+            const rows = [];
+            for (const item of items) {
+                rows.push(item.matches("shreddit-comment") ? commentRow(item, op, folded.has(item.getAttribute("thingid"))) : moreRow(item));
+            }
+            thread.replaceChildren(...rows);
+            if (!rows.length) thread.textContent = "";
+            refold();
+            const again = selected && thread.querySelector(`.sr-c[data-id="${selected}"]`);
+            if (again) again.classList.add("sr-sel");
+        }
+        const total = Number(post?.getAttribute("comment-count")) || 0;
+        view.querySelector(".sr-end").textContent = comments.length >= total || !total
+            ? `-- ${comments.length} comment${comments.length === 1 ? "" : "s"} --`
+            : `-- ${comments.length} of ${total} comments loaded; the rest on Reddit --`;
+
+        // Keep Reddit's page loading comments behind the scenes, as the feed does, for a little while
+        if (comments.length < total) {
+            const now = Date.now();
+            terminalPost.tries = terminalPost.count === comments.length ? (terminalPost.tries || 0) : 0;
+            terminalPost.count = comments.length;
+            if (now - (terminalPost.last || 0) > 700 && terminalPost.tries < 6) {
+                terminalPost.last = now;
+                terminalPost.tries += 1;
+                window.scrollTo(0, document.documentElement.scrollHeight);
+            }
+        }
+
+        function commentRow(c, op, isFolded) {
+            const get = (name) => c.getAttribute(name) || "";
+            const depth = Math.min(Number(get("depth")) || 0, 12);
+            const row = document.createElement("section");
+            row.className = `sr-c${isFolded ? " sr-folded" : ""}`;
+            row.dataset.id = get("thingid");
+            row.dataset.depth = String(depth);
+            row.style.setProperty("--depth", depth);
+            const meta = document.createElement("div");
+            meta.className = "sr-meta";
+            const author = get("author");
+            meta.textContent = [`u/${author}${author && author === op ? " (op)" : ""}`, srAgo(get("created")),
+                                `${srShort(get("score"))} points`].join(" · ");
+            const fold = document.createElement("span");
+            fold.className = "sr-fold";
+            meta.prepend(fold);
+            meta.addEventListener("click", () => toggle(row));
+            const body = c.querySelector(':scope [slot="comment"]');
+            row.append(meta, srPlainText(body));
+            row.addEventListener("mouseenter", () => select(row));
+            return row;
+        }
+
+        // Replies Reddit hasn't loaded: a link to that part of the thread on Reddit, where they are
+        function moreRow(partial) {
+            const owner = partial.parentElement?.closest("shreddit-comment");
+            const depth = owner ? Math.min((Number(owner.getAttribute("depth")) || 0) + 1, 12) : 0;
+            const row = document.createElement("div");
+            row.className = "sr-more";
+            row.dataset.depth = String(depth);
+            row.style.setProperty("--depth", depth);
+            const a = document.createElement("a");
+            a.href = owner?.getAttribute("permalink") || post?.getAttribute("permalink") || "#";
+            const count = partial.textContent.match(/(\d[\d,]*)\s+more\s+(repl|comment)/i);
+            a.textContent = count ? `[${count[1]} more ${count[2].toLowerCase() === "repl" ? "replies" : "comments"} on Reddit]` : "[more replies on Reddit]";
+            row.append(a);
+            return row;
+        }
+
+        // Hide everything under a folded comment: the rows after it that are deeper than it
+        function refold() {
+            let hideBelow = Infinity;
+            for (const row of thread.children) {
+                const depth = Number(row.dataset.depth);
+                if (depth <= hideBelow) hideBelow = Infinity;
+                row.hidden = depth > hideBelow;
+                if (!row.hidden && row.classList.contains("sr-folded")) hideBelow = depth;
+            }
+        }
+
+        function toggle(row) {
+            row.classList.toggle("sr-folded");
+            refold();
+        }
+
+        function select(row) {
+            if (!row) return;
+            view.querySelectorAll(".sr-sel").forEach((x) => x.classList.remove("sr-sel"));
+            row.classList.add("sr-sel");
+        }
+
+        function onKey(event) {
+            if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+            const rows = [...thread.querySelectorAll(".sr-c")].filter((r) => !r.hidden);
+            const current = thread.querySelector(".sr-sel");
+            const at = rows.indexOf(current);
+            if (event.key === "j" || event.key === "ArrowDown") {
+                const next = rows[at + 1] || (at < 0 ? rows[0] : null);
+                if (next) { select(next); next.scrollIntoView({ block: "nearest" }); }
+            } else if (event.key === "k" || event.key === "ArrowUp") {
+                const prev = rows[at - 1];
+                if (prev) { select(prev); prev.scrollIntoView({ block: "nearest" }); }
+            } else if (event.key === "Enter" && current) {
+                toggle(current);
+            } else return;
+            event.preventDefault();
+        }
+    }
     // TERMINAL FEED END
 
     // Clicks on the list's links never reach Reddit, which would open them in place under the list. A plain
@@ -808,17 +1120,16 @@
         scheduled = false;
         applyBlockState();
         capFeed();
-        const sub = feedSubreddit();
-        const sortMatch = window.location.pathname.match(/^\/r\/[^/]+\/(new|top|hot|rising|controversial)\b/);
-        const onFeed = sub && !/\/search\b/.test(window.location.pathname);
-        const sort = sortMatch ? sortMatch[1] : "hot";
-        // Reddit can change pages without reloading: off a feed, the list goes; on another feed, it's redrawn
+        const { sub, sort, onFeed, onPost, page } = plainPage();
+        // Reddit can change pages without reloading: off a feed or post, the plain view goes; on another, it's redrawn
         const shown = document.getElementById("sr-term");
-        if (shown && (!onFeed || shown.dataset.feed !== `${sub}/${sort}`)) {
+        if (shown && shown.dataset.page !== page) {
             shown.remove();
-            document.documentElement.classList.remove("sr-terminal");
+            document.getElementById("sr-plain")?.remove();
+            document.documentElement.classList.remove("sr-terminal", "sr-show-reddit");
         }
         if (onFeed) terminalFeed({ sub, sort, cap: CONFIG.maxPostsPerFeed || 25, homeUrl: CONFIG.homeUrl });
+        else if (onPost) terminalPost({ homeUrl: CONFIG.homeUrl });
         hideFeedAboutTabs();
         hideRelatedCommunities();
         quietPostActions();
