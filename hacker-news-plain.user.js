@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Hacker News, plain
 // @namespace    http://tampermonkey.net/
-// @version      1.0
+// @version      1.1
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/hacker-news-plain.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/hacker-news-plain.user.js
 // @description  Hacker News as plain monospace text in grays, like Simple Reddit's plain view: stories as a score column and titles, threads indented and foldable, j/k to move
@@ -106,7 +106,7 @@
         #sr-term .sr-more a { color: #5e5e5e; font-size: 12px; }
         #sr-term .sr-more a:hover { color: #9a9a9a; }
         #sr-term [hidden] { display: none !important; }
-        /* "open on HN": HN's own page back, and a way back to plain */
+        /* Unused since the "open on HN" button went (1.1); harmless */
         html.sr-show-reddit #sr-term { display: none; }
         html.sr-show-reddit body { visibility: visible !important; pointer-events: auto !important; }
         #sr-plain { display: none; }
@@ -208,18 +208,14 @@
         for (const [label, href] of [["top", "news"], ["new", "newest"], ["best", "best"], ["ask", "ask"], ["show", "show"]]) {
             sorts.append(el("a", { href, textContent: label, className: current === label ? "sr-on" : "" }));
         }
-        const original = el("button", { type: "button", className: "sr-home sr-reddit", textContent: "open on HN" });
-        original.addEventListener("click", () => root.classList.add("sr-show-reddit"));
-        return el("div", { className: "sr-head" }, el("span", { className: "sr-prompt", textContent: prompt }), sorts, original);
+        return el("div", { className: "sr-head" }, el("span", { className: "sr-prompt", textContent: prompt }), sorts);
     }
 
     function build() {
         const view = el("div", { id: "sr-term", tabIndex: -1 });
-        const plain = el("button", { id: "sr-plain", type: "button", textContent: "[ plain ]" });
-        plain.addEventListener("click", () => root.classList.remove("sr-show-reddit"));
         const ok = kind === "list" ? buildList(view) : buildItem(view);
         if (!ok) { root.classList.remove("sr-terminal"); return; }  // couldn't read the page: HN's own stays
-        root.append(view, plain);
+        root.append(view);
         view.focus({ preventScroll: true });
         document.addEventListener("keydown", (event) => {
             if (root.classList.contains("sr-show-reddit") || event.target.closest?.("input, textarea, [contenteditable]")) return;
