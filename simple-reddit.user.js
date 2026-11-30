@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.15
+// @version      5.16
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -278,6 +278,10 @@
         #sr-term .sr-back:hover { color: #e6e6e6; }
         #sr-term .sr-prompt::after { content: "_"; margin-left: .2ch; animation: sr-blink 1.1s steps(1) infinite; }
         #sr-term .sr-sorts { display: flex; gap: 1.5ch; }
+        #sr-term .sr-end.sr-spinning { color: #9a9a9a; text-align: left; }
+        #sr-term .sr-print li { animation: sr-print .16s ease-out both; animation-delay: calc(var(--i, 0) * 18ms); }
+        @keyframes sr-print { from { opacity: 0; transform: translateX(-0.6ch); } to { opacity: 1; transform: none; } }
+        @media (prefers-reduced-motion: reduce) { #sr-term .sr-print li { animation: none; } }
         #sr-term .sr-sorts a:hover, #sr-term .sr-home:hover { color: #e6e6e6; }
         #sr-term .sr-sorts .sr-on { color: #e6e6e6; text-decoration: underline; text-underline-offset: 4px; }
         #sr-term .sr-home { margin-left: auto; }
@@ -920,6 +924,27 @@
         return out;
     }
 
+    // A terminal-style spinner on a line of the view: "fetching r/x/hot ⠋". null stops it.
+    function srSpinner(el, label) {
+        if (!el) return;
+        if (label === null) {
+            clearInterval(el.srSpin);
+            el.srSpin = null;
+            el.dataset.spin = "";
+            el.classList.remove("sr-spinning");
+            return;
+        }
+        if (el.dataset.spin === label) return;
+        clearInterval(el.srSpin);
+        el.dataset.spin = label;
+        el.classList.add("sr-spinning");
+        const frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
+        let i = 0;
+        const draw = () => { el.textContent = `> ${label} ${frames[i++ % frames.length]}`; };
+        draw();
+        el.srSpin = setInterval(draw, 80);
+    }
+
     // A feed's posts, the same shape whether they come from Reddit's JSON or off its page
     async function srLoadFeed(sub, sort, cap) {
         const params = new URLSearchParams(window.location.search);
@@ -996,20 +1021,19 @@
                 .catch(() => { if (terminalFeed.jsonFor === feedKey) { terminalFeed.json = "failed"; scheduleUpdate(); } });
         }
         const list = view.querySelector(".sr-list");
+        const end = view.querySelector(".sr-end");
         if (terminalFeed.json === "loading") {
-            view.querySelector(".sr-end").textContent = "-- loading --";
+            srSpinner(end, `fetching r/${sub}/${sort || "hot"}`);
             return "working";
         }
         if (Array.isArray(terminalFeed.json)) {
             const posts = terminalFeed.json;
             if (list.dataset.key !== feedKey) {
                 list.dataset.key = feedKey;
-                const scoreWidth = Math.max(3, ...posts.map((p) => srShort(p.score).length));
-                list.replaceChildren(...posts.map((post) => row(post, scoreWidth)));
-                if (list.firstElementChild) list.firstElementChild.classList.add("sr-sel");
+                showPosts(posts);
             }
-            view.querySelector(".sr-end").textContent = posts.length >= cap ? `-- ${cap} posts. that's the feed. --`
-                : posts.length ? `-- ${posts.length} posts. that's the feed. --` : "-- nothing here --";
+            srSpinner(end, null);
+            end.textContent = posts.length ? `-- ${posts.length} posts. that's the feed. --` : "-- nothing here --";
             return "working";
         }
 
@@ -1024,20 +1048,15 @@
             if (posts.length >= cap) break;
         }
 
-        if (list.childElementCount !== posts.length) {
-            const scoreWidth = Math.max(3, ...posts.map((p) => srShort(p.score).length));
-            list.replaceChildren(...posts.map((post) => row(post, scoreWidth)));
-            if (!list.querySelector(".sr-sel") && list.firstElementChild) list.firstElementChild.classList.add("sr-sel");
+        // Nothing to show after a few seconds: Reddit's page has changed in a way this can't read
+        if (!posts.length && Date.now() - Number(view.dataset.started) > 5000) {
+            srSpinner(end, null);
+            return "failed";
         }
 
-        // Nothing to show after a few seconds: Reddit's page has changed in a way this can't read
-        if (!posts.length && Date.now() - Number(view.dataset.started) > 5000) return "failed";
-
+        // Keep Reddit's page loading behind the scenes until the cap, by scrolling it to its end. Nothing is
+        // shown until it's all there (or the page stops giving more), so the list arrives whole.
         const full = posts.length >= cap;
-        view.querySelector(".sr-end").textContent = full ? `-- ${cap} posts. that's the feed. --`
-            : posts.length ? "-- loading --" : "-- nothing here yet --";
-
-        // Keep Reddit's page loading behind the scenes until the cap, by scrolling it to its end
         if (!full) {
             const now = Date.now();
             terminalFeed.tries = terminalFeed.count === posts.length ? (terminalFeed.tries || 0) : 0;
@@ -1047,9 +1066,32 @@
                 terminalFeed.tries += 1;
                 window.scrollTo(0, document.documentElement.scrollHeight);
             }
-            if (terminalFeed.tries >= 6) view.querySelector(".sr-end").textContent = `-- ${posts.length} posts --`;
         }
-        return posts.length ? "working" : "waiting";
+        const settled = full || terminalFeed.tries >= 6 || Date.now() - Number(view.dataset.started) > 8000;
+        if (!settled || !posts.length) {
+            srSpinner(end, `fetching r/${sub}/${sort || "hot"}`);
+            return posts.length ? "working" : "waiting";
+        }
+        if (list.dataset.key !== `page:${posts.length}`) {
+            list.dataset.key = `page:${posts.length}`;
+            showPosts(posts);
+        }
+        srSpinner(end, null);
+        end.textContent = `-- ${posts.length} posts. that's the feed. --`;
+        return "working";
+
+        // The whole list at once, printed in quick succession like terminal output
+        function showPosts(posts) {
+            const scoreWidth = Math.max(3, ...posts.map((p) => srShort(p.score).length));
+            const rows = posts.map((post, i) => {
+                const li = row(post, scoreWidth);
+                li.style.setProperty("--i", i);
+                return li;
+            });
+            list.classList.add("sr-print");
+            list.replaceChildren(...rows);
+            if (list.firstElementChild) list.firstElementChild.classList.add("sr-sel");
+        }
 
         function row(post, scoreWidth) {
             const li = document.createElement("li");
