@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.11
+// @version      5.12
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -929,10 +929,21 @@
     // by depth with thin guides. Clicking a comment's dim line, or Enter, folds its replies. Replies Reddit
     // hasn't loaded show as a link to that thread on Reddit. "open on Reddit" shows Reddit's own page, for
     // voting and replying, and "plain" comes back.
+    // The post this address is for. A post's page can hold other posts too (the feed it was opened from,
+    // "more posts" below), and the first one on the page isn't always this one, so match the post's id
+    // from the address. Until it has loaded, none.
+    function thisPagesPost() {
+        const id = window.location.pathname.match(/\/comments\/([a-z0-9]+)/i)?.[1]?.toLowerCase();
+        const all = [...document.querySelectorAll("shreddit-post[post-title]")];
+        if (!id) return all[0] || null;
+        return all.find((p) => (p.getAttribute("id") || "").toLowerCase() === `t3_${id}`
+            || (p.getAttribute("permalink") || "").toLowerCase().includes(`/comments/${id}/`)) || null;
+    }
+
     function terminalPost({ homeUrl }) {
         const root = document.documentElement;
         if (!root || !document.body) return;
-        const post = document.querySelector("shreddit-post[post-title]");
+        const post = thisPagesPost();
         root.classList.add("sr-terminal");
 
         let view = document.getElementById("sr-term");
