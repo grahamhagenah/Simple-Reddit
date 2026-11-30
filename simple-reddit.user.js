@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.14
+// @version      5.15
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -920,6 +920,28 @@
         return out;
     }
 
+    // A feed's posts, the same shape whether they come from Reddit's JSON or off its page
+    async function srLoadFeed(sub, sort, cap) {
+        const params = new URLSearchParams(window.location.search);
+        params.set("limit", String(cap));
+        params.set("raw_json", "1");
+        const res = await fetch(`/r/${sub}/${sort}.json?${params}`, { credentials: "include", headers: { Accept: "application/json" } });
+        if (!res.ok) throw new Error(`feed ${res.status}`);
+        const children = (await res.json())?.data?.children;
+        if (!Array.isArray(children)) throw new Error("feed: no posts");
+        return children.filter((c) => c.kind === "t3" && !c.data?.promoted).slice(0, cap).map(({ data: d }) => ({
+            permalink: d.permalink, title: d.title, score: d.score, author: d.author,
+            created: d.created_utc ? new Date(d.created_utc * 1000).toISOString() : "",
+            comments: d.num_comments, domain: d.domain,
+        }));
+    }
+
+    function srPostFromPage(post) {
+        const get = (name) => post.getAttribute(name) || "";
+        return { permalink: get("permalink"), title: get("post-title"), score: get("score"), author: get("author"),
+                 created: get("created-timestamp"), comments: get("comment-count"), domain: get("domain") };
+    }
+
     function terminalFeed({ sub, sort, cap, homeUrl }) {
         const root = document.documentElement;
         if (!root || !document.body) return;
@@ -962,20 +984,48 @@
             view.focus({ preventScroll: true });
         }
 
-        // The posts loaded so far, in order, once each, up to the cap (ads are another element, so never here)
+        // The feed's posts from Reddit's own data for it (the same JSON its page is built from), so the list
+        // doesn't depend on how Reddit's page is laid out. Until it arrives, "loading"; if it can't be had
+        // (not logged in, say), the posts read off Reddit's page, as before.
+        const feedKey = `${sub}/${sort || "hot"}${window.location.search}`;
+        if (terminalFeed.jsonFor !== feedKey) {
+            terminalFeed.jsonFor = feedKey;
+            terminalFeed.json = "loading";
+            srLoadFeed(sub, sort || "hot", cap)
+                .then((posts) => { if (terminalFeed.jsonFor === feedKey) { terminalFeed.json = posts; scheduleUpdate(); } })
+                .catch(() => { if (terminalFeed.jsonFor === feedKey) { terminalFeed.json = "failed"; scheduleUpdate(); } });
+        }
+        const list = view.querySelector(".sr-list");
+        if (terminalFeed.json === "loading") {
+            view.querySelector(".sr-end").textContent = "-- loading --";
+            return "working";
+        }
+        if (Array.isArray(terminalFeed.json)) {
+            const posts = terminalFeed.json;
+            if (list.dataset.key !== feedKey) {
+                list.dataset.key = feedKey;
+                const scoreWidth = Math.max(3, ...posts.map((p) => srShort(p.score).length));
+                list.replaceChildren(...posts.map((post) => row(post, scoreWidth)));
+                if (list.firstElementChild) list.firstElementChild.classList.add("sr-sel");
+            }
+            view.querySelector(".sr-end").textContent = posts.length >= cap ? `-- ${cap} posts. that's the feed. --`
+                : posts.length ? `-- ${posts.length} posts. that's the feed. --` : "-- nothing here --";
+            return "working";
+        }
+
+        // Fallback: the posts Reddit's page has loaded so far, in order, once each, up to the cap
         const seen = new Set();
         const posts = [];
         for (const post of document.querySelectorAll("shreddit-post[post-title]")) {
             const id = post.getAttribute("id") || post.getAttribute("permalink");
             if (seen.has(id) || post.closest("#sr-term")) continue;
             seen.add(id);
-            posts.push(post);
+            posts.push(srPostFromPage(post));
             if (posts.length >= cap) break;
         }
 
-        const list = view.querySelector(".sr-list");
         if (list.childElementCount !== posts.length) {
-            const scoreWidth = Math.max(3, ...posts.map((p) => srShort(p.getAttribute("score")).length));
+            const scoreWidth = Math.max(3, ...posts.map((p) => srShort(p.score).length));
             list.replaceChildren(...posts.map((post) => row(post, scoreWidth)));
             if (!list.querySelector(".sr-sel") && list.firstElementChild) list.firstElementChild.classList.add("sr-sel");
         }
@@ -1002,22 +1052,21 @@
         return posts.length ? "working" : "waiting";
 
         function row(post, scoreWidth) {
-            const get = (name) => post.getAttribute(name) || "";
             const li = document.createElement("li");
             const a = document.createElement("a");
-            a.href = get("permalink");
+            a.href = post.permalink;
             const score = document.createElement("span");
             score.className = "sr-score";
-            score.textContent = srShort(get("score")).padStart(scoreWidth, " ");
+            score.textContent = srShort(post.score).padStart(scoreWidth, " ");
             const title = document.createElement("span");
             title.className = "sr-title";
-            title.textContent = get("post-title");
+            title.textContent = post.title;
             const meta = document.createElement("span");
             meta.className = "sr-meta";
-            const comments = Number(get("comment-count")) || 0;
-            const domain = get("domain");
+            const comments = Number(post.comments) || 0;
+            const domain = post.domain;
             meta.textContent = [
-                `u/${get("author")}`, srAgo(get("created-timestamp")),
+                `u/${post.author}`, srAgo(post.created),
                 `${comments} comment${comments === 1 ? "" : "s"}`,
                 domain && !domain.startsWith("self.") ? domain : "",
             ].filter(Boolean).join(" · ");
