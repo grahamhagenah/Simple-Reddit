@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.13
+// @version      5.14
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -308,6 +308,9 @@
         #sr-term .sr-text ul, #sr-term .sr-text ol { padding-left: 3ch; }
         #sr-term .sr-text code, #sr-term .sr-text pre { font: inherit; color: #e6e6e6; }
         #sr-term .sr-text pre { white-space: pre-wrap; padding-left: 1.5ch; border-left: 1px solid #2a2a2a; }
+        #sr-term .sr-text.sr-md p, #sr-term .sr-text.sr-md blockquote { white-space: pre-line; }
+        #sr-term .sr-load { all: unset; cursor: pointer; color: #7a7a7a; font-size: 12px; }
+        #sr-term .sr-load:hover, #sr-term .sr-load:focus-visible { color: #e6e6e6; }
         #sr-term .sr-text h1, #sr-term .sr-text h2, #sr-term .sr-text h3, #sr-term .sr-text h4 { font: inherit; font-weight: 600; color: #e6e6e6; margin: .8em 0 .3em; }
         #sr-term .sr-text table { border-collapse: collapse; }
         #sr-term .sr-text td, #sr-term .sr-text th { padding: 0 1ch; border: 1px solid #2a2a2a; }
@@ -798,6 +801,125 @@
         return out;
     }
 
+    // --- The whole comment thread, from Reddit's own JSON for the post. Reddit's page only ever renders part
+    //     of a thread and hides the rest behind "more replies"; the JSON has it all, and the gaps it does leave
+    //     ("more" stubs) are filled from Reddit's morechildren endpoint: a few right away, the rest on request.
+    //     Rows are flat, in thread order: { kind: "c", id, author, score, created, body, depth } for a comment,
+    //     { kind: "more", parent, depth, ids, count } for replies not yet loaded. ---
+    function srPostId() {
+        return window.location.pathname.match(/\/comments\/([a-z0-9]+)/i)?.[1]?.toLowerCase() || null;
+    }
+
+    function srCommentRow(d, depth) {
+        return { kind: "c", id: d.name, author: d.author, score: d.score, created: d.created_utc, body: d.body || "",
+                 depth, parent: d.parent_id };
+    }
+
+    function srMoreRow(d, depth) {
+        return { kind: "more", parent: d.parent_id, depth, ids: [...(d.children || [])], count: d.count || 0 };
+    }
+
+    function srFlatten(children, depth, rows) {
+        for (const child of children || []) {
+            const d = child.data || {};
+            if (child.kind === "t1") {
+                rows.push(srCommentRow(d, depth));
+                srFlatten(d.replies?.data?.children, depth + 1, rows);
+            } else if (child.kind === "more" && (d.count || (d.children || []).length || d.id === "_")) {
+                rows.push(srMoreRow(d, depth));
+            }
+        }
+        return rows;
+    }
+
+    async function srLoadThread(path) {
+        const url = `${path.replace(/\/+$/, "")}.json?limit=500&depth=12&raw_json=1`;
+        const res = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
+        if (!res.ok) throw new Error(`thread ${res.status}`);
+        const listing = await res.json();
+        const rows = srFlatten(listing?.[1]?.data?.children, 0, []);
+        // Fill in the first few gaps now, so most threads arrive whole
+        for (let i = 0; i < 6; i++) {
+            const gap = rows.find((r) => r.kind === "more" && r.ids.length);
+            if (!gap) break;
+            try { await srLoadMore(gap, rows); } catch { break; }
+        }
+        return rows;
+    }
+
+    async function srLoadMore(gap, rows) {
+        const ids = gap.ids.splice(0, 100);
+        const url = `/api/morechildren.json?api_type=json&raw_json=1&limit_children=false&link_id=t3_${srPostId()}`
+            + `&children=${ids.join(",")}`;
+        const res = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
+        if (!res.ok) { gap.ids.unshift(...ids); throw new Error(`more ${res.status}`); }
+        const things = (await res.json())?.json?.data?.things || [];
+        // They come back flat; put them back in thread order under the gap's parent
+        const byParent = new Map();
+        for (const t of things) {
+            const parent = t.data?.parent_id;
+            if (!byParent.has(parent)) byParent.set(parent, []);
+            byParent.get(parent).push(t);
+        }
+        const found = [];
+        const walk = (parent, depth) => {
+            for (const t of byParent.get(parent) || []) {
+                if (t.kind === "t1") { found.push(srCommentRow(t.data, depth)); walk(t.data.name, depth + 1); }
+                else if (t.kind === "more") found.push(srMoreRow(t.data, depth));
+            }
+        };
+        walk(gap.parent, gap.depth);
+        const at = rows.indexOf(gap);
+        if (gap.ids.length) {
+            gap.count = Math.max(gap.ids.length, gap.count - ids.length);
+            rows.splice(at, 0, ...found);
+        } else {
+            rows.splice(at, 1, ...found);
+        }
+    }
+
+    // A comment's markdown as plain elements: paragraphs, quotes, code blocks and links; line breaks kept
+    function srMarkdown(text) {
+        const out = document.createElement("div");
+        out.className = "sr-text sr-md";
+        const inline = (el, s) => {
+            const re = /\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)|(https?:\/\/[^\s<>()]+)/g;
+            let last = 0, m;
+            // Bold, strike and single-star emphasis marks go; a backslash-escaped mark stays, as itself
+            const plain = (t) => t
+                .replace(/\\([*_~`>#\[\]()\\^|-])/g, (_, c) => `\u0000${c.charCodeAt(0)}\u0001`)
+                .replace(/\*\*|__|~~/g, "")
+                .replace(/(^|\s)\*(?=\S)|(\S)\*(?=\s|$|[.,!?;:])/g, "$1$2")
+                .replace(/\u0000(\d+)\u0001/g, (_, n) => String.fromCharCode(Number(n)));
+            while ((m = re.exec(s))) {
+                el.append(plain(s.slice(last, m.index)));
+                const a = document.createElement("a");
+                a.href = m[2] || m[3];
+                a.textContent = m[1] ? plain(m[1]) : m[3];
+                el.append(a);
+                last = re.lastIndex;
+            }
+            el.append(plain(s.slice(last)));
+        };
+        for (const block of (text || "").replace(/\r/g, "").split(/\n{2,}/)) {
+            const lines = block.split("\n");
+            if (!block.replace(/&#x200B;|\u200b/g, "").trim()) continue;
+            let el;
+            if (lines.every((l) => /^\s*>/.test(l))) {
+                el = document.createElement("blockquote");
+                inline(el, lines.map((l) => l.replace(/^\s*>\s?/, "")).join("\n"));
+            } else if (lines.every((l) => /^( {4}|\t)/.test(l) || !l.trim())) {
+                el = document.createElement("pre");
+                el.textContent = lines.map((l) => l.replace(/^( {4}|\t)/, "")).join("\n");
+            } else {
+                el = document.createElement("p");
+                inline(el, block);
+            }
+            out.append(el);
+        }
+        return out;
+    }
+
     function terminalFeed({ sub, sort, cap, homeUrl }) {
         const root = document.documentElement;
         if (!root || !document.body) return;
@@ -1009,13 +1131,49 @@
             top.dataset.author = get("author");
         }
 
+        // The whole thread, from Reddit's JSON. Until it arrives, "loading"; if it can't be had, the comments
+        // Reddit's own page has loaded, as before.
+        const thread = view.querySelector(".sr-thread");
+        const path = window.location.pathname;
+        if (terminalPost.jsonFor !== path) {
+            terminalPost.jsonFor = path;
+            terminalPost.json = "loading";
+            terminalPost.version = 0;
+            srLoadThread(path)
+                .then((rows) => { if (terminalPost.jsonFor === path) { terminalPost.json = rows; scheduleUpdate(); } })
+                .catch(() => { if (terminalPost.jsonFor === path) { terminalPost.json = "failed"; scheduleUpdate(); } });
+        }
+        if (terminalPost.json === "loading") {
+            view.querySelector(".sr-end").textContent = "-- loading comments --";
+            return "working";
+        }
+        if (Array.isArray(terminalPost.json)) {
+            const rows = terminalPost.json;
+            const key = `json:${terminalPost.version}:${rows.length}`;
+            if (thread.dataset.key !== key) {
+                thread.dataset.key = key;
+                const folded = new Set([...thread.querySelectorAll(".sr-c.sr-folded")].map((c) => c.dataset.id));
+                const selected = thread.querySelector(".sr-sel")?.dataset.id;
+                const op = top.dataset.author;
+                thread.replaceChildren(...rows.map((r) => r.kind === "c" ? jsonCommentRow(r, op, folded.has(r.id)) : jsonMoreRow(r, rows)));
+                refold();
+                const again = selected && thread.querySelector(`.sr-c[data-id="${selected}"]`);
+                if (again) again.classList.add("sr-sel");
+            }
+            const shown = rows.filter((r) => r.kind === "c").length;
+            const waiting = rows.filter((r) => r.kind === "more").reduce((n, r) => n + (r.ids.length ? Math.max(r.count, r.ids.length) : 0), 0);
+            view.querySelector(".sr-end").textContent = waiting
+                ? `-- ${shown} comment${shown === 1 ? "" : "s"}; tap [load more] in the thread for the rest --`
+                : `-- ${shown} comment${shown === 1 ? "" : "s"} --`;
+            return "working";
+        }
+
         // The comments loaded so far, in thread order, redrawn when more arrive (folds kept)
         // Comments and Reddit's "N more replies" markers together, in page order, which is thread order
         const items = [...document.querySelectorAll("shreddit-comment[thingid], faceplate-partial[src*='more-comments']")]
             .filter((x) => !x.closest("#sr-term"));
         const comments = items.filter((x) => x.matches("shreddit-comment"));
         const partials = items.filter((x) => !x.matches("shreddit-comment"));
-        const thread = view.querySelector(".sr-thread");
         const key = `${comments.length}/${partials.length}`;
         if (thread.dataset.key !== key) {
             thread.dataset.key = key;
@@ -1070,6 +1228,60 @@
             const body = c.querySelector(':scope [slot="comment"]');
             row.append(meta, srPlainText(body));
             row.addEventListener("mouseenter", () => select(row));
+            return row;
+        }
+
+        function jsonCommentRow(r, op, isFolded) {
+            const depth = Math.min(r.depth, 12);
+            const row = document.createElement("section");
+            row.className = `sr-c${isFolded ? " sr-folded" : ""}`;
+            row.dataset.id = r.id;
+            row.dataset.depth = String(depth);
+            row.style.setProperty("--depth", depth);
+            const meta = document.createElement("div");
+            meta.className = "sr-meta";
+            const when = r.created ? new Date(r.created * 1000).toISOString() : "";
+            meta.textContent = [`u/${r.author}${r.author && r.author === op ? " (op)" : ""}`, srAgo(when),
+                                `${srShort(String(r.score ?? ""))} points`].join(" · ");
+            const fold = document.createElement("span");
+            fold.className = "sr-fold";
+            meta.prepend(fold);
+            meta.addEventListener("click", () => toggle(row));
+            row.append(meta, srMarkdown(r.body));
+            row.addEventListener("mouseenter", () => select(row));
+            return row;
+        }
+
+        // Replies not loaded yet: a button that loads them here. A thread too deep for Reddit to send in one
+        // go ("continue this thread") is a link to that part of it.
+        function jsonMoreRow(r, rows) {
+            const depth = Math.min(r.depth, 12);
+            const row = document.createElement("div");
+            row.className = "sr-more";
+            row.dataset.depth = String(depth);
+            row.style.setProperty("--depth", depth);
+            if (r.ids.length) {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "sr-load";
+                const n = Math.max(r.count, r.ids.length);
+                const what = depth === 0 ? `comment${n === 1 ? "" : "s"}` : `repl${n === 1 ? "y" : "ies"}`;
+                button.textContent = `[load ${n} more ${what}]`;
+                button.addEventListener("click", () => {
+                    button.textContent = "[loading…]";
+                    button.disabled = true;
+                    srLoadMore(r, rows)
+                        .then(() => { terminalPost.version += 1; scheduleUpdate(); })
+                        .catch(() => { button.textContent = "[couldn't load these; try again]"; button.disabled = false; });
+                });
+                row.append(button);
+            } else {
+                const a = document.createElement("a");
+                const base = window.location.pathname.replace(/\/+$/, "").split("/").slice(0, 6).join("/");
+                a.href = `${base}/${(r.parent || "").replace(/^t1_/, "")}/`;
+                a.textContent = "[continue this thread]";
+                row.append(a);
+            }
             return row;
         }
 
