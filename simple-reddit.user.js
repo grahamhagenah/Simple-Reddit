@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.12
+// @version      5.13
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -274,6 +274,8 @@
             color: #6f6f6f;
         }
         #sr-term .sr-prompt { color: #e6e6e6; }
+        #sr-term .sr-back { margin-left: auto; white-space: nowrap; }
+        #sr-term .sr-back:hover { color: #e6e6e6; }
         #sr-term .sr-prompt::after { content: "_"; margin-left: .2ch; animation: sr-blink 1.1s steps(1) infinite; }
         #sr-term .sr-sorts { display: flex; gap: 1.5ch; }
         #sr-term .sr-sorts a:hover, #sr-term .sr-home:hover { color: #e6e6e6; }
@@ -927,8 +929,7 @@
 
     // A post and its comments, as plain text: the title, a dim line, the post's text, then the thread indented
     // by depth with thin guides. Clicking a comment's dim line, or Enter, folds its replies. Replies Reddit
-    // hasn't loaded show as a link to that thread on Reddit. "open on Reddit" shows Reddit's own page, for
-    // voting and replying, and "plain" comes back.
+    // hasn't loaded show as a link to that thread on Reddit. The header has the post's subreddit to go back to.
     // The post this address is for. A post's page can hold other posts too (the feed it was opened from,
     // "more posts" below), and the first one on the page isn't always this one, so match the post's id
     // from the address. Until it has loaded, none.
@@ -961,14 +962,9 @@
             prompt.textContent = sub ? `> ${sub} / comments` : "> comments";
             const back = document.createElement("a");
             back.href = sub ? `/${sub}/` : homeUrl;
+            back.className = "sr-back";
             back.textContent = sub ? `< ${sub}` : "< back";
-            // A button, not a link: the list's links are all followed as page loads (see the click handler below)
-            const reddit = document.createElement("button");
-            reddit.type = "button";
-            reddit.className = "sr-home sr-button";
-            reddit.textContent = "open on Reddit";
-            reddit.addEventListener("click", () => root.classList.add("sr-show-reddit"));
-            head.append(prompt, back, reddit);
+            head.append(prompt, back);
             const top = document.createElement("article");
             top.className = "sr-post";
             const thread = document.createElement("div");
@@ -977,16 +973,6 @@
             end.className = "sr-end";
             view.append(head, top, thread, end);
             root.append(view);
-
-            // Back from Reddit's own page to the plain one
-            if (!document.getElementById("sr-plain")) {
-                const plain = document.createElement("button");
-                plain.id = "sr-plain";
-                plain.type = "button";
-                plain.textContent = "[ plain ]";
-                plain.addEventListener("click", () => root.classList.remove("sr-show-reddit"));
-                root.append(plain);
-            }
             view.addEventListener("keydown", onKey);
             document.addEventListener("keydown", (event) => {
                 if (!root.classList.contains("sr-show-reddit") && !event.target.closest?.("input, textarea, [contenteditable]")) onKey(event);
