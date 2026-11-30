@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.10
+// @version      5.11
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -161,6 +161,19 @@
     // Leave before anything draws, so the feed never flashes up
     if (!isAllowedPage()) {
         window.location.replace(homeFor());
+        return;
+    }
+
+    // A subreddit's bare address shows Reddit's own default order ("Best" for a signed-in account), though
+    // the feed marks "hot". Go to /hot/ itself, so the posts shown and the sort marked agree.
+    function hotAddress() {
+        return /^\/r\/[^/]+\/?$/.test(window.location.pathname)
+            ? window.location.pathname.replace(/\/?$/, "/hot/") + window.location.search + window.location.hash
+            : null;
+    }
+
+    if (hotAddress()) {
+        window.location.replace(hotAddress());
         return;
     }
 
@@ -520,6 +533,7 @@
 
         // Reddit switches pages without reloading, so check again on every change
         if (!isAllowedPage()) window.location.replace(homeFor());
+        else if (hotAddress()) window.location.replace(hotAddress());
     }
 
     // =====================================================================
@@ -801,7 +815,7 @@
             prompt.textContent = `> r/${sub}`;
             const sorts = document.createElement("span");
             sorts.className = "sr-sorts";
-            for (const [label, path] of [["hot", ""], ["new", "new/"], ["top", "top/"]]) {
+            for (const [label, path] of [["hot", "hot/"], ["new", "new/"], ["top", "top/"]]) {
                 const a = document.createElement("a");
                 a.textContent = label;
                 a.href = `/r/${sub}/${path}`;
