@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         LessWrong, plain
 // @namespace    http://tampermonkey.net/
-// @version      1.0
+// @version      1.1
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/lesswrong-plain.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/lesswrong-plain.user.js
-// @description  LessWrong as plain monospace text in grays, like Simple Reddit's plain view: posts as a karma column and titles, a post as plain text, comments indented and foldable, j/k to move
+// @description  LessWrong as plain monospace text in grays, like Simple Reddit's plain view: the front page as Recent posts, quick takes and your feed, posts as a karma column and titles, a post as plain text, comments indented and foldable, j/k to move
 // @match        https://www.lesswrong.com/*
 // @match        https://lesswrong.com/*
 // @grant        none
@@ -17,7 +17,10 @@
     // Pages that get the plain view: the front page and All Posts as lists, and a post with its comments. The
     // rest (a user's page, a tag, sequences, the editor) stays as LessWrong draws it.
     const path = window.location.pathname;
+    const API = "/graphql";  // LessWrong's own API, on the same site, so it sees who's logged in
     const LISTS = { "/": "home", "/allPosts": "all" };
+    // The post pinned to the top of the front page for anyone not logged in
+    const WELCOME = "bJ2haLkcGeLtTWaD5";
     const kind = path in LISTS ? "list" : /^\/posts\/[^/]+/.test(path) ? "item" : null;
     if (!kind) return;
 
@@ -142,6 +145,15 @@
         #sr-term .sr-reddit:hover { color: #e6e6e6; }
         @keyframes sr-blink { 50% { opacity: 0; } }
         #sr-term .sr-post .sr-text p { line-height: 1.7; }
+        /* The front page: recent posts, quick takes and the feed, one after another */
+        #sr-term .sr-section { max-width: 88ch; margin: 26px auto 6px; padding: 0 1ch; font: inherit; font-size: 12px; font-weight: normal; color: #5e5e5e; letter-spacing: .08em; text-transform: uppercase; scroll-margin-top: 24px; }
+        #sr-term .sr-section:first-of-type { margin-top: 0; }
+        #sr-term .sr-row.sr-says .sr-score { grid-row: span 3; }
+        #sr-term .sr-says .sr-title { color: #b0b0b0; }
+        #sr-term .sr-says .sr-text { grid-column: 2; margin-top: 2px; color: #a8a8a8; cursor: pointer; }
+        #sr-term .sr-says .sr-text p, #sr-term .sr-says .sr-text ul, #sr-term .sr-says .sr-text ol, #sr-term .sr-says .sr-text blockquote { margin: .15em 0; }
+        #sr-term .sr-says:not(.sr-open) .sr-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+        #sr-term .sr-waiting { max-width: 88ch; margin: 0 auto; padding: 6px 1ch; color: #4f4f4f; }
     `;
     const root = document.documentElement;
     root.append(style);
@@ -175,7 +187,7 @@
                 if (["SCRIPT", "STYLE", "TEMPLATE", "SVG"].includes(tag)) continue;
                 if (!KEEP.has(tag)) { walk(node, to); continue; }
                 const el = document.createElement(tag === "DIV" || tag === "SPAN" ? (tag === "DIV" ? "div" : "span") : tag.toLowerCase());
-                if (tag === "A" && node.getAttribute("href")) el.href = node.href;
+                if (tag === "A" && /^https?:/.test(node.href)) el.href = node.href;
                 walk(node, el);
                 to.append(el);
             }
@@ -208,8 +220,17 @@
     function header(prompt) {
         const current = LISTS[path] || "";
         const sorts = el("span", { className: "sr-sorts" });
-        for (const [label, href] of [["home", "/"], ["all", "/allPosts"]]) {
-            sorts.append(el("a", { href, textContent: label, className: current === label ? "sr-on" : "" }));
+        const links = current === "home"
+            ? [["recent", "#sr-recent"], ["quick takes", "#sr-takes"], ["feed", "#sr-feed"], ["all", "/allPosts"]]
+            : [["home", "/"], ["all", "/allPosts"]];
+        for (const [label, href] of links) {
+            const link = el("a", { href, textContent: label, className: current === label ? "sr-on" : "" });
+            // A section further down the front page: scrolled to within the plain view
+            if (href.startsWith("#")) link.addEventListener("click", (event) => {
+                event.preventDefault();
+                document.getElementById(href.slice(1))?.scrollIntoView({ block: "start" });
+            });
+            sorts.append(link);
         }
         const original = el("button", { type: "button", className: "sr-home sr-reddit", textContent: "open on LW" });
         original.addEventListener("click", () => root.classList.add("sr-show-reddit"));
@@ -222,6 +243,12 @@
         const view = el("div", { id: "sr-term", tabIndex: -1 });
         const ok = kind === "list" ? buildList(view) : buildItem(view);
         if (!ok) return false;
+        show(view);
+        return true;
+    }
+
+    // The plain view goes up, over LW's page, with its keys
+    function show(view) {
         built = true;
         const plainButton = el("button", { id: "sr-plain", type: "button", textContent: "[ plain ]" });
         plainButton.addEventListener("click", () => root.classList.remove("sr-show-reddit"));
@@ -231,42 +258,160 @@
             if (root.classList.contains("sr-show-reddit") || event.target.closest?.("input, textarea, [contenteditable]")) return;
             onKey(event, view);
         });
-        return true;
     }
 
-    // A list of posts: karma, title, and a dim line of author, when and how many comments. Each post once, in the
-    // page's order; the "more from" lists under a post aren't on these pages.
-    function buildList(view) {
+    // One post as a row: karma, title, and a dim line of author, when and how many comments
+    function postRow({ href, title, karma, authors, when, comments }) {
+        const base = href.split("#")[0];
+        const meta = el("span", { className: "sr-meta" });
+        const bits = [[...new Set(authors)].join(", "), when && ago(when)].filter(Boolean);
+        meta.append(bits.join(" · "));
+        if (comments) {
+            if (bits.length) meta.append(" · ");
+            meta.append(el("a", { href: `${base}#comments`, textContent: `${comments} comment${String(comments) === "1" ? "" : "s"}` }));
+        }
+        return el("div", { className: "sr-row", dataset: { comments: `${base}#comments` } },
+            el("span", { className: "sr-score", textContent: /^-?\d+$/.test(String(karma)) ? String(karma) : "" }),
+            el("a", { className: "sr-title", href, textContent: title }),
+            meta);
+    }
+
+    // Something someone wrote (a quick take, a comment in the feed): who, as the line to open it by, then the
+    // first few lines of it, which open out in place when clicked
+    function saysRow({ href, who, karma, when, after, html }) {
+        const body = srPlainText(new DOMParser().parseFromString(html || "", "text/html").body);
+        const row = el("div", { className: "sr-row sr-says" },
+            el("span", { className: "sr-score", textContent: Number.isFinite(karma) ? String(karma) : "" }),
+            el("a", { className: "sr-title", href, textContent: who }),
+            el("span", { className: "sr-meta", textContent: [when && ago(when), after].filter(Boolean).join(" · ") }),
+            body);
+        body.addEventListener("click", (event) => { if (!event.target.closest("a")) row.classList.toggle("sr-open"); });
+        return row;
+    }
+
+    // A list's posts as LW drew them, each once, in the page's order, leaving out pinned posts. The "more from"
+    // lists under a post aren't on these pages.
+    function pagePostRows() {
         const seen = new Set();
         const rows = [];
         for (const item of document.querySelectorAll(".LWPostsItem-root")) {
             const titleLink = item.querySelector(".PostsTitle-root a[href*='/posts/']");
-            if (!titleLink || seen.has(titleLink.href)) continue;
+            if (!titleLink || seen.has(titleLink.href) || titleLink.href.includes(`/posts/${WELCOME}/`)) continue;
+            if (item.querySelector(".PostsTitle-sticky, [class*='stickyIcon']")) continue;
             seen.add(titleLink.href);
-            const karma = text(item.querySelector(".LWPostsItem-postsItem > .Typography-root .LWTooltip-root, .LWPostsItem-postsItem .LWTooltip-root"));
-            const authors = [...item.querySelectorAll(".LWPostsItem-interaction .UsersNameDisplay-noColor, .PostsUserAndCoauthors-lengthLimited a")].map(text);
-            const when = item.querySelector("time[datetime]")?.getAttribute("datetime") || "";
-            const comments = text(item.querySelector(".PostsItemComments-commentCount"));
-            const meta = el("span", { className: "sr-meta" });
-            const bits = [[...new Set(authors)].join(", "), when && ago(when)].filter(Boolean);
-            meta.append(bits.join(" · "));
-            if (comments) {
-                if (bits.length) meta.append(" · ");
-                meta.append(el("a", { href: `${titleLink.href.split("#")[0]}#comments`, textContent: `${comments} comment${comments === "1" ? "" : "s"}` }));
-            }
-            rows.push(el("div", { className: "sr-row", dataset: { comments: `${titleLink.href.split("#")[0]}#comments` } },
-                el("span", { className: "sr-score", textContent: /^-?\d+$/.test(karma) ? karma : "" }),
-                el("a", { className: "sr-title", href: titleLink.href, textContent: text(titleLink) }),
-                meta));
+            rows.push(postRow({
+                href: titleLink.href,
+                title: text(titleLink),
+                karma: text(item.querySelector(".LWPostsItem-postsItem > .Typography-root .LWTooltip-root, .LWPostsItem-postsItem .LWTooltip-root")),
+                authors: [...item.querySelectorAll(".LWPostsItem-interaction .UsersNameDisplay-noColor, .PostsUserAndCoauthors-lengthLimited a")].map(text),
+                when: item.querySelector("time[datetime]")?.getAttribute("datetime") || "",
+                comments: text(item.querySelector(".PostsItemComments-commentCount")),
+            }));
         }
-        if (!rows.length) return false;
-        const width = Math.max(3, ...rows.map((r) => r.firstChild.textContent.length));
-        rows.forEach((r) => { r.firstChild.textContent = r.firstChild.textContent.padStart(width, " "); });
-        rows[0].classList.add("sr-sel");
+        return rows;
+    }
+
+    // The karma column, as wide as its widest number
+    function padScores(view) {
+        const scores = [...view.querySelectorAll(".sr-score")];
+        scores.forEach((s) => { s.textContent = s.textContent.trim(); });
+        const width = Math.max(3, ...scores.map((s) => s.textContent.length));
+        scores.forEach((s) => { s.textContent = s.textContent.padStart(width, " "); });
+    }
+
+    function rowsReady(view, rows) {
         rows.forEach((r) => r.addEventListener("mouseenter", () => select(view, r)));
+        padScores(view);
+    }
+
+    // All Posts: the posts as LW drew them
+    function buildList(view) {
+        const rows = pagePostRows();
+        if (!rows.length) return false;
+        rows[0].classList.add("sr-sel");
         view.append(header(LISTS[path] === "all" ? "> lesswrong / all posts" : "> lesswrong"),
             el("div", { className: "sr-rows" }, ...rows),
             el("div", { className: "sr-end", textContent: `-- ${rows.length} posts --` }));
+        rowsReady(view, rows);
+        return true;
+    }
+
+    async function ask(query, variables) {
+        const response = await fetch(API, { method: "POST", credentials: "include",
+            headers: { "content-type": "application/json" }, body: JSON.stringify({ query, variables }) });
+        const answer = await response.json();
+        if (!answer.data) throw new Error(answer.errors?.[0]?.message || "no answer");
+        return answer.data;
+    }
+
+    const POST_FIELDS = "_id title pageUrl postedAt baseScore commentCount sticky user { displayName } coauthors { displayName }";
+    const fromPost = (p) => postRow({ href: p.pageUrl, title: p.title, karma: p.baseScore, when: p.postedAt,
+        authors: [p.user, ...(p.coauthors || [])].filter(Boolean).map((u) => u.displayName), comments: p.commentCount || "" });
+    const replies = (n) => (n ? `${n} repl${n === 1 ? "y" : "ies"}` : "");
+
+    // The front page, from LW's own API rather than its page: Recent (LW's own "Recent" tab, with your front page
+    // filters if you're logged in), quick takes, and your feed. Pinned posts are left out. If the API doesn't
+    // answer, the posts on LW's page stand in for Recent.
+    async function buildHome() {
+        const view = el("div", { id: "sr-term", tabIndex: -1 });
+        const takes = ask(`query ($terms: JSON) { comments(input: { terms: $terms }) { results {
+                _id postedAt baseScore descendentCount pageUrl user { displayName } contents { html } } } }`,
+            { terms: { view: "shortformFrontpage", limit: 10 } }).then((d) => d.comments.results);
+        const feed = ask(`query ($limit: Int, $sessionId: String) { UltraFeed(limit: $limit, sessionId: $sessionId) { results {
+                type
+                feedPost { post { ${POST_FIELDS} } }
+                feedCommentThread { post { title pageUrl } comments { _id postedAt baseScore pageUrl shortform user { displayName } contents { html } } }
+            } } }`, { limit: 20, sessionId: Math.random().toString(36).slice(2) }).then((d) => d.UltraFeed.results);
+
+        let recent = [];
+        try {
+            const me = await ask("{ currentUser { _id frontpageFilterSettings } }").then((d) => d.currentUser).catch(() => null);
+            const filterSettings = me?.frontpageFilterSettings || { personalBlog: "Hidden" };
+            const posts = await ask(`query ($terms: JSON) { posts(input: { terms: $terms }) { results { ${POST_FIELDS} } } }`,
+                { terms: { view: "magic", forum: true, limit: 20, filterSettings } }).then((d) => d.posts.results);
+            recent = posts.filter((p) => !p.sticky && p._id !== WELCOME).map(fromPost);
+        } catch (e) { /* LW's page instead, below */ }
+        if (!recent.length) {
+            if (document.readyState === "loading") await new Promise((done) => document.addEventListener("DOMContentLoaded", done));
+            await new Promise((done) => setTimeout(done, 300));
+            recent = pagePostRows();
+        }
+        if (!recent.length) return false;
+
+        recent[0].classList.add("sr-sel");
+        const section = (id, title, rows) => [el("h2", { className: "sr-section", id, textContent: title }), el("div", { className: "sr-rows" }, ...rows)];
+        const waiting = (id, title) => {
+            const box = el("div", { className: "sr-rows" }, el("div", { className: "sr-waiting", textContent: "..." }));
+            return { parts: [el("h2", { className: "sr-section", id, textContent: title }), box], box };
+        };
+        const takesPart = waiting("sr-takes", "quick takes");
+        const feedPart = waiting("sr-feed", "your feed");
+        view.append(header("> lesswrong"), ...section("sr-recent", "recent", recent), ...takesPart.parts, ...feedPart.parts);
+        rowsReady(view, recent);
+        show(view);
+
+        // Each fills in when it comes, or goes if it can't
+        const fill = (part, rows) => {
+            if (!rows.length) { part.parts.forEach((p) => p.remove()); return; }
+            part.box.replaceChildren(...rows);
+            rowsReady(view, rows);
+        };
+        takes.then((list) => fill(takesPart, list.map((c) => saysRow({ href: c.pageUrl, who: c.user?.displayName || "[deleted]",
+            karma: c.baseScore, when: c.postedAt, after: replies(c.descendentCount), html: c.contents?.html }))))
+            .catch(() => fill(takesPart, []));
+        feed.then((entries) => fill(feedPart, entries.flatMap((entry) => {
+            if (entry.feedPost?.post) {
+                const p = entry.feedPost.post;
+                return p.sticky || p._id === WELCOME ? [] : [fromPost(p)];
+            }
+            const thread = entry.feedCommentThread;
+            const first = thread?.comments?.[0];
+            if (!first) return [];
+            const more = thread.comments.length - 1;
+            return [saysRow({ href: first.pageUrl, who: first.user?.displayName || "[deleted]", karma: first.baseScore, when: first.postedAt,
+                after: [first.shortform ? "quick take" : thread.post?.title && `on ${thread.post.title}`, more > 0 && `+${more} in thread`].filter(Boolean).join(" · "),
+                html: first.contents?.html })];
+        }))).catch(() => fill(feedPart, []));
         return true;
     }
 
@@ -342,7 +487,8 @@
         if (event.key === "j" || event.key === "ArrowDown") go(rows[at + 1] || (at < 0 ? rows[0] : null));
         else if (event.key === "k" || event.key === "ArrowUp") go(rows[at - 1]);
         else if (event.key === "Enter" && current?.classList.contains("sr-row")) window.location.href = current.querySelector(".sr-title").href;
-        else if (event.key === "c" && current?.classList.contains("sr-row")) window.location.href = current.dataset.comments;
+        else if (event.key === "c" && current?.dataset.comments) window.location.href = current.dataset.comments;
+        else if (event.key === "o" && current?.classList.contains("sr-says")) current.classList.toggle("sr-open");
         else if (event.key === "Enter" && current?.classList.contains("sr-c")) { current.classList.toggle("sr-folded"); refold(view.querySelector(".sr-thread")); }
         else return;
         event.preventDefault();
@@ -350,6 +496,7 @@
 
     // LessWrong fills in parts of the page with scripts after it loads, so try when it's ready and again after
     const attempt = () => { if (!build()) setTimeout(() => build() || root.classList.remove("sr-terminal"), 2000); };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", attempt);
+    if (LISTS[path] === "home") buildHome().then((ok) => ok || root.classList.remove("sr-terminal"), () => root.classList.remove("sr-terminal"));
+    else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", attempt);
     else attempt();
 })();

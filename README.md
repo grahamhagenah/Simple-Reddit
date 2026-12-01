@@ -70,8 +70,12 @@ https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/nytimes-plain
 
 # LessWrong, plain
 
-`lesswrong-plain.user.js` draws LessWrong the same way. The front page and All Posts: a karma column, titles,
-and a dim line of authors, when and how many comments. A post: its title, a dim line of author, when, karma and
+`lesswrong-plain.user.js` draws LessWrong the same way. The front page, from LessWrong's own API (so it's
+your feed and your front page filters when you're logged in), in three parts the top line jumps between:
+Recent (LessWrong's "Recent" tab, leaving out pinned posts like "Welcome to LessWrong!"), quick takes, and your
+feed. Posts are a karma column, titles, and a dim line of authors, when and how many comments; a quick take or
+a comment from the feed shows its first few lines, which open out when clicked (or o). If the API doesn't
+answer, the posts on LessWrong's page stand in for Recent. All Posts is drawn the same way from the page. A post: its title, a dim line of author, when, karma and
 reading time, the post as plain text, then the comments indented by depth, foldable by clicking a comment's dim
 line; comments LessWrong collapses (usually for low karma) start folded. j/k move; on a list Enter opens a post
 and c its comments. Long comments LessWrong cuts short ("read more") stay cut short here, since only that much
