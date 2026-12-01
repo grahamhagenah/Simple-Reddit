@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LessWrong, plain
 // @namespace    http://tampermonkey.net/
-// @version      1.1
+// @version      1.2
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/lesswrong-plain.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/lesswrong-plain.user.js
 // @description  LessWrong as plain monospace text in grays, like Simple Reddit's plain view: the front page as Recent posts, quick takes and your feed, posts as a karma column and titles, a post as plain text, comments indented and foldable, j/k to move
@@ -32,7 +32,9 @@
         html.sr-terminal, html.sr-terminal body { background: #0b0b0b !important; }
         /* LW's page under the list: out of sight and out of reach of the mouse, so nothing of it (a fixed
            bar, an invisible layer on desktop) can catch a click meant for the list. It still loads posts. */
-        html.sr-terminal body { visibility: hidden !important; pointer-events: none !important; }
+        /* Opacity too: a part of the page that sets itself visible (NYT's floating top bar does) can undo the
+           hiding it inherits, but not its page's opacity */
+        html.sr-terminal body { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }
         #sr-term {
             position: fixed;
             inset: 0;
@@ -111,7 +113,7 @@
         #sr-term [hidden] { display: none !important; }
         /* "open on LW": LW's own page back, and a way back to plain */
         html.sr-show-reddit #sr-term { display: none; }
-        html.sr-show-reddit body { visibility: visible !important; pointer-events: auto !important; }
+        html.sr-show-reddit body { visibility: visible !important; opacity: 1 !important; pointer-events: auto !important; }
         #sr-plain { display: none; }
         html.sr-show-reddit #sr-plain {
             display: block;

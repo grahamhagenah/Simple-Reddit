@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.16
+// @version      5.17
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -248,7 +248,9 @@
         html.sr-terminal, html.sr-terminal body { background: #0b0b0b !important; }
         /* Reddit's page under the list: out of sight and out of reach of the mouse, so nothing of it (a fixed
            bar, an invisible layer on desktop) can catch a click meant for the list. It still loads posts. */
-        html.sr-terminal body { visibility: hidden !important; pointer-events: none !important; }
+        /* Opacity too: a part of the page that sets itself visible (NYT's floating top bar does) can undo the
+           hiding it inherits, but not its page's opacity */
+        html.sr-terminal body { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }
         #sr-term {
             position: fixed;
             inset: 0;
@@ -336,7 +338,7 @@
         #sr-term [hidden] { display: none !important; }
         /* "open on Reddit": Reddit's own page back, and a way back to plain */
         html.sr-show-reddit #sr-term { display: none; }
-        html.sr-show-reddit body { visibility: visible !important; pointer-events: auto !important; }
+        html.sr-show-reddit body { visibility: visible !important; opacity: 1 !important; pointer-events: auto !important; }
         #sr-plain { display: none; }
         html.sr-show-reddit #sr-plain {
             display: block;
