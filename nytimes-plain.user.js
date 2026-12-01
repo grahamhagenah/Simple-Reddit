@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         New York Times, plain
 // @namespace    http://tampermonkey.net/
-// @version      1.1
+// @version      1.2
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/nytimes-plain.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/nytimes-plain.user.js
 // @description  The New York Times as plain monospace text in grays, like Simple Reddit's plain view: the front page as a list of headlines, articles as plain paragraphs. Only rearranges what NYT already shows you; the paywall is untouched.
@@ -151,6 +151,25 @@
         #sr-term .sr-article .sr-photo { display: block; margin: 0 0 1.3em; color: #6f6f6f; font-size: 12px; line-height: 1.5; }
         #sr-term .sr-article .sr-photo a { color: #9a9a9a; text-decoration: underline; text-underline-offset: 3px; }
         #sr-term .sr-article h2, #sr-term .sr-article h3 { font: inherit; font-weight: 600; color: #e6e6e6; margin: 1.6em 0 .6em; }
+        /* Weight by how NYT weights it: the lead story biggest, stories it gives a big headline or a summary next,
+           and the rest a quieter, tighter list */
+        #sr-term .sr-row.sr-lead { padding: 4px 1ch 18px; margin-bottom: 10px; border-bottom: 1px dashed #2a2a2a; }
+        #sr-term .sr-lead .sr-title { font-size: 20px; line-height: 1.35; font-weight: 600; color: #f4f4f4; }
+        #sr-term .sr-lead .sr-summary { font-size: 14px; line-height: 1.6; color: #a8a8a8; margin-top: 6px; }
+        #sr-term .sr-lead .sr-meta { margin-top: 4px; }
+        #sr-term .sr-row.sr-major { padding-top: 10px; padding-bottom: 10px; }
+        #sr-term .sr-major .sr-title { font-size: 15px; line-height: 1.45; font-weight: 600; color: #e6e6e6; }
+        #sr-term .sr-major .sr-summary { line-height: 1.55; }
+        #sr-term .sr-row.sr-minor { padding-top: 3px; padding-bottom: 3px; }
+        #sr-term .sr-minor .sr-title { font-size: 13px; color: #a6a6a6; }
+        #sr-term .sr-minor .sr-meta { font-size: 11px; }
+        #sr-term .sr-major + .sr-minor { margin-top: 6px; }
+        #sr-term .sr-minor + .sr-major { margin-top: 8px; }
+        #sr-term .sr-sel.sr-row .sr-title { color: #ffffff; }
+        @media (max-width: 600px) {
+            #sr-term .sr-lead .sr-title { font-size: 18px; }
+            #sr-term .sr-major .sr-title { font-size: 14px; }
+        }
         #sr-term .sr-section-head { max-width: 88ch; margin: 22px auto 6px; padding: 0 1ch; color: #6f6f6f; font-size: 12px; letter-spacing: .08em; text-transform: lowercase; }
     `;
     const root = document.documentElement;
@@ -242,12 +261,21 @@
             const summary = story?.querySelector(".summary-class, p[class*='summary']")?.textContent.trim() || "";
             const read = story?.querySelector("[data-ttr]")?.textContent.trim() || "";
             const meta = [sectionOf(href), read].filter(Boolean).join(" · ");
-            rows.push(el("div", { className: "sr-row" },
+            const row = el("div", { className: "sr-row" },
                 el("a", { className: "sr-title", href, textContent: text }),
                 summary ? el("span", { className: "sr-summary", textContent: summary }) : "",
-                meta ? el("span", { className: "sr-meta", textContent: meta }) : ""));
+                meta ? el("span", { className: "sr-meta", textContent: meta }) : "");
+            row.dataset.size = parseFloat(getComputedStyle(headline).fontSize) || 0;
+            rows.push(row);
         }
         if (!rows.length) return false;
+        // How big NYT sets each headline, against the size most of them are: bigger than that, or with a summary,
+        // is a main story; the first story on the page is the lead
+        const counts = {};
+        rows.forEach((r) => { counts[r.dataset.size] = (counts[r.dataset.size] || 0) + 1; });
+        const usual = Number(Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0]);
+        rows.forEach((r, i) => r.classList.add(i === 0 ? "sr-lead"
+            : Number(r.dataset.size) > usual || r.querySelector(".sr-summary") ? "sr-major" : "sr-minor"));
         rows[0].classList.add("sr-sel");
         rows.forEach((r) => r.addEventListener("mouseenter", () => select(view, r)));
         const label = SECTIONS.find(([, href]) => href === path)?.[0];

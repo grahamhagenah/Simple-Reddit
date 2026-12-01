@@ -57,7 +57,8 @@ https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/hacker-news-p
 
 `nytimes-plain.user.js` draws the New York Times front page and section fronts (World, U.S., Politics and so on)
 the same way: each story once, in NYT's order, as its headline, its one-line summary when there is one, and a
-dim line of section and reading time. No photos, video, ads, games or promos. j/k move and Enter opens.
+dim line of section and reading time, weighted the way NYT weights them: the lead story largest, stories NYT
+gives a big headline or a summary in bold, and the rest a quieter, tighter list. No photos, video, ads, games or promos. j/k move and Enter opens.
 Articles get the same treatment: the headline, summary, byline and date, then the text as plain paragraphs
 at a reading width, with photos as a [photo] link and caption, and ads, asides and embedded widgets left out.
 It only rearranges what NYT has put on the page, so the paywall is untouched. "open on NYT" shows NYT's own
