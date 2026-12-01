@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         New York Times, plain
 // @namespace    http://tampermonkey.net/
-// @version      1.2
+// @version      1.3
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/nytimes-plain.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/nytimes-plain.user.js
 // @description  The New York Times as plain monospace text in grays, like Simple Reddit's plain view: the front page as a list of headlines, articles as plain paragraphs. Only rearranges what NYT already shows you; the paywall is untouched.
@@ -235,13 +235,17 @@
         return el("div", { className: "sr-head" }, el("span", { className: "sr-prompt", textContent: prompt }), sorts, original);
     }
 
-    // The section an article's address puts it in: /2026/11/29/us/politics/... -> us / politics
+    // The section an article's address puts it in: /2026/11/29/us/politics/... -> u.s. / politics, and live
+    // coverage says so: /live/2026/12/01/world/... -> live · world
     function sectionOf(href) {
         try {
             const parts = new URL(href).pathname.split("/").filter(Boolean);
-            const at = parts.findIndex((p) => /^\d{2}$/.test(p) && parts.indexOf(p) === 2);
-            const rest = parts.slice(3, -1);
-            return rest.length ? rest.join(" / ").replace(/^us\b/, "u.s.").replace(/nyregion/, "n.y.") : "";
+            if (parts[0] === "athletic") return "the athletic";
+            const year = parts.findIndex((p) => /^\d{4}$/.test(p));
+            const dated = year >= 0 && /^\d\d$/.test(parts[year + 1] || "") && /^\d\d$/.test(parts[year + 2] || "");
+            const rest = parts.slice(dated ? year + 3 : year + 1, -1)
+                .map((p) => p.replace(/^us$/, "u.s.").replace(/^nyregion$/, "n.y."));
+            return [parts[0] === "live" ? "live" : "", rest.join(" / ")].filter(Boolean).join(" · ");
         } catch { return ""; }
     }
 
@@ -252,7 +256,9 @@
         const rows = [];
         for (const link of document.querySelectorAll("a[href]")) {
             const href = link.href.split(/[?#]/)[0];
-            if (!/^https:\/\/www\.nytimes\.com\/(?:\d{4}\/\d\d\/\d\d|athletic\/\d+)\//.test(href) || seen.has(href)) continue;
+            // A story: /2026/11/29/..., live coverage (/live/2026/...), an interactive story (/interactive/2026/...)
+            // or The Athletic
+            if (!/^https:\/\/www\.nytimes\.com\/(?:(?:live\/|interactive\/)?\d{4}\/|athletic\/\d+\/)/.test(href) || seen.has(href)) continue;
             const headline = link.querySelector("p, h2, h3, h4") || (link.closest("h2, h3, h4") ? link : null);
             const text = (headline?.textContent || "").replace(/\s+/g, " ").trim();
             if (text.length < 12) continue;  // pictures, "534 comments" and other links to the same story
