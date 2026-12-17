@@ -95,3 +95,15 @@ https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/lesswrong-pla
 turns itself off if LessWrong's own dark theme is already on.
 
 https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/lesswrong-dark.user.js
+
+---
+
+# DuckDuckGo, clean
+
+`duckduckgo-clean.user.js` restyles DuckDuckGo's results in a cleaner, classic search-page style: Arial in
+place of DuckDuckGo's own typeface, plain blue titles at regular weight, the site's name over its address in
+small gray, gray snippets and more room between results. It hides Search Assist (the AI answer) and its toggle,
+Duck.ai, feedback prompts, the privacy reminder, ads and DuckDuckGo's promotions for its own browser and app.
+It follows DuckDuckGo's theme, light or dark.
+
+https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/duckduckgo-clean.user.js
