@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.18
+// @version      5.19
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from start.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -151,11 +151,13 @@
         return !sub || (hasPass(sub) && !overDailyLimit());
     }
 
-    // Where a page that isn't allowed goes: the home page. ?r= tells it a subreddit was asked for, so it
-    // can have the search bar ready, though it's left for you to type in.
+    // Where a page that isn't allowed goes: the home page. It shows its Reddit search only when it's come from
+    // Reddit: ?reddit says so, and ?r= also says a subreddit was asked for, so it can have the search bar ready,
+    // though it's left for you to type in.
+    const HOME_FROM_REDDIT = `${CONFIG.homeUrl}?reddit`;
     function homeFor() {
         const sub = feedSubreddit();
-        return sub && sub !== "all" && sub !== "popular" ? `${CONFIG.homeUrl}?r=${encodeURIComponent(sub)}` : CONFIG.homeUrl;
+        return sub && sub !== "all" && sub !== "popular" ? `${CONFIG.homeUrl}?r=${encodeURIComponent(sub)}` : HOME_FROM_REDDIT;
     }
 
     // Leave before anything draws, so the feed never flashes up
@@ -1497,8 +1499,8 @@
             document.documentElement.classList.remove("sr-terminal", "sr-show-reddit");
         }
         if (page && page !== plainFailedOn) {
-            const status = onFeed ? terminalFeed({ sub, sort, cap: CONFIG.maxPostsPerFeed || 25, homeUrl: CONFIG.homeUrl })
-                                  : terminalPost({ homeUrl: CONFIG.homeUrl });
+            const status = onFeed ? terminalFeed({ sub, sort, cap: CONFIG.maxPostsPerFeed || 25, homeUrl: HOME_FROM_REDDIT })
+                                  : terminalPost({ homeUrl: HOME_FROM_REDDIT });
             if (status === "working") plainViewWorks();
             else if (status === "failed") plainViewFailed(page, onFeed ? "subreddit" : "post");
         }
