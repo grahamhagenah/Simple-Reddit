@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.19
+// @version      5.20
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @description  Reddit's feeds and search open only from start.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
@@ -338,6 +338,16 @@
         #sr-term .sr-more a { color: #5e5e5e; font-size: 12px; }
         #sr-term .sr-more a:hover { color: #9a9a9a; }
         #sr-term [hidden] { display: none !important; }
+        #sr-term { overflow-anchor: none; }
+        #sr-term a.sr-media { cursor: zoom-in; }
+        #sr-term a.sr-media.sr-open { cursor: zoom-out; color: #f0f0f0; }
+        #sr-term .sr-media-box { display: block; margin: 10px 0 14px; white-space: normal; }
+        #sr-term .sr-media-box figure { margin: 0 0 12px; }
+        #sr-term .sr-media-box figcaption { margin-bottom: 4px; }
+        #sr-term .sr-media-box img, #sr-term .sr-media-box video {
+            display: block; max-width: 100%; max-height: 82vh; width: auto; height: auto; background: #000;
+        }
+        #sr-term .sr-media-box video { min-width: min(320px, 100%); }
         /* "open on Reddit": Reddit's own page back, and a way back to plain */
         html.sr-show-reddit #sr-term { display: none; }
         html.sr-show-reddit body { visibility: visible !important; opacity: 1 !important; pointer-events: auto !important; }
@@ -788,11 +798,15 @@
                 if (node.nodeType !== Node.ELEMENT_NODE) continue;
                 const tag = node.tagName;
                 if (tag === "IMG" || tag === "FIGURE" || tag === "VIDEO" || tag === "SHREDDIT-PLAYER" || tag === "SHREDDIT-PLAYER-2") {
-                    const media = node.closest("a")?.href || node.querySelector?.("img, source")?.src || node.src || "";
-                    if (to.closest?.("a") || !media) { to.append(tag === "VIDEO" ? "[video]" : "[image]"); continue; }
+                    const isVideo = tag === "VIDEO" || tag.startsWith("SHREDDIT-PLAYER");
+                    const own = node.src || node.querySelector?.("img, source")?.src || node.getAttribute?.("src") || "";
+                    const media = node.closest("a")?.href || own;
+                    if (to.closest?.("a") || !media) { to.append(isVideo ? "[video]" : "[image]"); continue; }
                     const a = document.createElement("a");
                     a.href = media;
-                    a.textContent = tag === "VIDEO" || tag.startsWith("SHREDDIT-PLAYER") ? "[video]" : "[image]";
+                    a.textContent = isVideo ? "[video]" : "[image]";
+                    // The picture itself, when the link around it goes somewhere that isn't one
+                    if (own && !srMediaFromUrl(media)) srMarkMedia(a, [{ kind: isVideo ? "video" : "image", src: own }]);
                     to.append(a);
                     continue;
                 }
@@ -806,25 +820,195 @@
             }
         };
         walk(source, out);
+        srMarkMediaLinks(out);
         return out;
     }
 
+    // --- Pictures and video, opened in place: a link to one ([image], [video], a picture's address in a
+    //     comment) shows it right under the link when clicked, and hides it on a second click. A media item is
+    //     { kind: "image" | "video", src, hls?, audio?, loop?, caption? }. ---
+    function srMediaFromUrl(url) {
+        let u;
+        try { u = new URL(url, window.location.href); } catch { return null; }
+        if (/^(www\.)?reddit\.com$/.test(u.hostname) && u.pathname === "/media" && u.searchParams.get("url")) {
+            return srMediaFromUrl(u.searchParams.get("url"));
+        }
+        const path = u.pathname.toLowerCase();
+        if (u.hostname === "i.imgur.com" && /\.gifv$/.test(path)) {
+            return { kind: "video", src: `https://i.imgur.com${u.pathname.replace(/\.gifv$/i, ".mp4")}`, loop: true };
+        }
+        if (/\.(mp4|webm|mov)$/.test(path)) return { kind: "video", src: u.href, loop: /imgur|giphy|redgifs/.test(u.hostname) };
+        if (u.hostname === "v.redd.it") {
+            const id = u.pathname.split("/")[1];
+            return id ? { kind: "video", hls: `https://v.redd.it/${id}/HLSPlaylist.m3u8`, src: "" } : null;
+        }
+        if (/^(i|preview|external-preview)\.redd\.it$/.test(u.hostname) || /\.(jpe?g|png|gif|webp|avif)$/.test(path)) {
+            return u.hostname === "preview.redd.it" && /\.gif$/.test(path) && u.searchParams.get("format") === "mp4"
+                ? { kind: "video", src: u.href, loop: true } : { kind: "image", src: u.href };
+        }
+        if (u.hostname === "i.imgur.com" && /^\/\w+$/.test(u.pathname)) return { kind: "image", src: `${u.href}.jpg` };
+        return null;
+    }
+
+    // A post's pictures or video, from Reddit's data for it: a gallery's pictures in order, a Reddit video
+    // (with its sound where the browser can play the stream), a gif Reddit turned into video, or the
+    // picture the post links to.
+    function srPostMedia(post) {
+        const d = post?.crosspost_parent_list?.[0] || post;
+        if (!d) return [];
+        const items = [];
+        if (d.is_gallery && Array.isArray(d.gallery_data?.items)) {
+            for (const it of d.gallery_data.items) {
+                const m = d.media_metadata?.[it.media_id];
+                if (!m || m.status !== "valid" || !m.s) continue;
+                if (m.e === "AnimatedImage") items.push(m.s.mp4 ? { kind: "video", src: m.s.mp4, loop: true } : { kind: "image", src: m.s.gif });
+                else if (m.s.u) items.push({ kind: "image", src: m.s.u });
+                if (items.length && it.caption) items[items.length - 1].caption = it.caption;
+            }
+            if (items.length) return items;
+        }
+        const rv = d.secure_media?.reddit_video || d.media?.reddit_video;
+        if (rv?.fallback_url || rv?.hls_url) {
+            const base = (rv.fallback_url || "").replace(/\/DASH_[^/]*$/, "");
+            return [{ kind: "video", src: rv.fallback_url, hls: rv.hls_url, loop: !!rv.is_gif,
+                      audio: rv.has_audio === false || rv.is_gif || !base ? null : base }];
+        }
+        const preview = d.preview?.reddit_video_preview;
+        if (preview?.fallback_url) return [{ kind: "video", src: preview.fallback_url, hls: preview.hls_url, loop: true }];
+        const fromUrl = srMediaFromUrl(d.url_overridden_by_dest || d.url || "");
+        if (fromUrl && !(fromUrl.kind === "video" && !fromUrl.src && !fromUrl.hls)) return [fromUrl];
+        if (d.post_hint === "image" && d.preview?.images?.[0]?.source?.url) return [{ kind: "image", src: d.preview.images[0].source.url }];
+        return [];
+    }
+
+    function srCanPlayHls() {
+        if (srCanPlayHls.answer === undefined) srCanPlayHls.answer = !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
+        return srCanPlayHls.answer;
+    }
+
+    function srMarkMedia(a, items) {
+        const usable = (items || []).filter((m) => m && (m.kind === "image" ? m.src : m.src || (m.hls && srCanPlayHls())));
+        if (!usable.length) return;
+        a.classList.add("sr-media");
+        a.srMedia = usable;
+    }
+
+    function srMarkMediaLinks(root) {
+        for (const a of root.querySelectorAll("a[href]")) {
+            if (a.srMedia) continue;
+            const m = srMediaFromUrl(a.getAttribute("href"));
+            if (m) srMarkMedia(a, [m]);
+        }
+    }
+
+    function srMediaBox(items) {
+        const box = document.createElement("div");
+        box.className = "sr-media-box";
+        items.forEach((m, i) => {
+            const figure = document.createElement("figure");
+            if (items.length > 1) {
+                const n = document.createElement("figcaption");
+                n.className = "sr-meta";
+                n.textContent = `[${i + 1}/${items.length}]${m.caption ? ` ${m.caption}` : ""}`;
+                figure.append(n);
+            } else if (m.caption) {
+                const n = document.createElement("figcaption");
+                n.className = "sr-meta";
+                n.textContent = m.caption;
+                figure.append(n);
+            }
+            if (m.kind === "image") {
+                const img = document.createElement("img");
+                img.src = m.src;
+                img.alt = "";
+                img.loading = i ? "lazy" : "eager";
+                img.referrerPolicy = "no-referrer";
+                img.addEventListener("error", () => { figure.replaceChildren(srMediaFailed(m.src)); }, { once: true });
+                figure.append(img);
+            } else {
+                const video = document.createElement("video");
+                video.controls = true;
+                video.playsInline = true;
+                video.preload = "metadata";
+                video.loop = !!m.loop;
+                video.muted = !!m.loop;
+                video.src = m.hls && srCanPlayHls() ? m.hls : m.src;
+                if (!(m.hls && srCanPlayHls()) && m.audio) srPairAudio(video, m.audio);
+                video.addEventListener("error", () => {
+                    // The stream wouldn't play: the plain file, without sound, if there is one
+                    if (video.src !== m.src && m.src) { video.src = m.src; video.play().catch(() => {}); return; }
+                    figure.replaceChildren(srMediaFailed(m.src || m.hls));
+                });
+                figure.append(video);
+                if (i === 0) video.play().catch(() => {});
+            }
+            box.append(figure);
+        });
+        return box;
+    }
+
+    function srMediaFailed(src) {
+        const a = document.createElement("a");
+        a.className = "sr-meta";
+        a.href = src;
+        a.textContent = "[couldn't show this here; open it on its own]";
+        return a;
+    }
+
+    // Reddit's video files have no sound; the sound is a file of its own, played alongside in step
+    function srPairAudio(video, base) {
+        const audio = document.createElement("audio");
+        const tries = [`${base}/DASH_AUDIO_128.mp4`, `${base}/DASH_AUDIO_64.mp4`, `${base}/DASH_audio.mp4`, `${base}/audio`];
+        let at = 0;
+        audio.preload = "auto";
+        audio.src = tries[at];
+        audio.addEventListener("error", () => { if (++at < tries.length) audio.src = tries[at]; });
+        const sync = () => { if (Math.abs(audio.currentTime - video.currentTime) > 0.3) audio.currentTime = video.currentTime; };
+        video.addEventListener("play", () => { sync(); audio.play().catch(() => {}); });
+        video.addEventListener("pause", () => audio.pause());
+        video.addEventListener("waiting", () => audio.pause());
+        video.addEventListener("playing", () => { sync(); audio.play().catch(() => {}); });
+        video.addEventListener("seeked", sync);
+        video.addEventListener("volumechange", () => { audio.volume = video.volume; audio.muted = video.muted; });
+        video.addEventListener("ratechange", () => { audio.playbackRate = video.playbackRate; });
+        video.addEventListener("emptied", () => audio.pause());
+    }
+
+    function srToggleMedia(link) {
+        if (link.srBox?.isConnected) {
+            link.srBox.querySelectorAll("video, audio").forEach((v) => v.pause());
+            link.srBox.remove();
+            link.srBox = null;
+            link.classList.remove("sr-open");
+            return;
+        }
+        const box = srMediaBox(link.srMedia || []);
+        link.after(box);
+        link.srBox = box;
+        link.classList.add("sr-open");
+    }
+
     // --- The whole comment thread, from Reddit's own JSON for the post. Reddit's page only ever renders part
-    //     of a thread and hides the rest behind "more replies"; the JSON has it all, and the gaps it does leave
-    //     ("more" stubs) are filled from Reddit's morechildren endpoint: a few right away, the rest on request.
-    //     Rows are flat, in thread order: { kind: "c", id, author, score, created, body, depth } for a comment,
-    //     { kind: "more", parent, depth, ids, count } for replies not yet loaded. ---
+    //     of a thread and hides the rest behind "more replies"; the JSON has most of it, and every gap it leaves
+    //     is filled in behind the scenes until the thread is whole: "more replies" from Reddit's morechildren
+    //     endpoint, a thread too deep to come in one go ("continue this thread") from that comment's own JSON.
+    //     Rows are flat, in thread order: { kind: "c", id, author, score, created, body, media, depth, parent }
+    //     for a comment, { kind: "more", parent, depth, ids, count } for replies not loaded yet. ---
     function srPostId() {
         return window.location.pathname.match(/\/comments\/([a-z0-9]+)/i)?.[1]?.toLowerCase() || null;
     }
 
     function srCommentRow(d, depth) {
         return { kind: "c", id: d.name, author: d.author, score: d.score, created: d.created_utc, body: d.body || "",
-                 depth, parent: d.parent_id };
+                 media: d.media_metadata || null, depth, parent: d.parent_id };
     }
 
-    function srMoreRow(d, depth) {
-        return { kind: "more", parent: d.parent_id, depth, ids: [...(d.children || [])], count: d.count || 0 };
+    function srMoreRow(d, depth, ids) {
+        return { kind: "more", parent: d.parent_id, depth, ids: ids || [...(d.children || [])], count: d.count || 0 };
+    }
+
+    function srIsGap(d) {
+        return !!(d.count || (d.children || []).length || d.id === "_");
     }
 
     function srFlatten(children, depth, rows) {
@@ -833,65 +1017,155 @@
             if (child.kind === "t1") {
                 rows.push(srCommentRow(d, depth));
                 srFlatten(d.replies?.data?.children, depth + 1, rows);
-            } else if (child.kind === "more" && (d.count || (d.children || []).length || d.id === "_")) {
+            } else if (child.kind === "more" && srIsGap(d)) {
                 rows.push(srMoreRow(d, depth));
             }
         }
         return rows;
     }
 
-    async function srLoadThread(path) {
-        const url = `${path.replace(/\/+$/, "")}.json?limit=500&depth=12&raw_json=1`;
-        const res = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
-        if (!res.ok) throw new Error(`thread ${res.status}`);
-        const listing = await res.json();
-        const rows = srFlatten(listing?.[1]?.data?.children, 0, []);
-        // Fill in the first few gaps now, so most threads arrive whole
-        for (let i = 0; i < 6; i++) {
-            const gap = rows.find((r) => r.kind === "more" && r.ids.length);
-            if (!gap) break;
-            try { await srLoadMore(gap, rows); } catch { break; }
+    // Reddit's JSON, tried again after a pause when Reddit says to slow down or has a hiccup
+    async function srJson(url) {
+        for (let attempt = 0; ; attempt++) {
+            const res = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
+            if (res.ok) return res.json();
+            if ((res.status === 429 || res.status >= 500) && attempt < 3) {
+                await new Promise((done) => setTimeout(done, 2500 * (attempt + 1)));
+                continue;
+            }
+            throw new Error(`reddit ${res.status}`);
         }
-        return rows;
+    }
+
+    async function srLoadThread(path) {
+        const listing = await srJson(`${path.replace(/\/+$/, "")}.json?limit=500&depth=12&raw_json=1`);
+        const comments = listing?.[1]?.data?.children;
+        if (!Array.isArray(comments)) throw new Error("thread: no comments");
+        return { post: listing?.[0]?.data?.children?.[0]?.data || null, rows: srFlatten(comments, 0, []) };
+    }
+
+    // Every gap, filled in turn until there are none, with onChange after each. A gap that won't load is
+    // marked and passed over; three in a row and it stops, leaving the rest as buttons to try again.
+    async function srFillThread(rows, isCurrent, onChange) {
+        let failures = 0;
+        for (let step = 0; step < 600 && isCurrent(); step++) {
+            const gap = rows.find((r) => r.kind === "more" && !r.failed);
+            if (!gap) return;
+            try {
+                if (gap.ids.length) await srLoadMore(gap, rows);
+                else await srLoadDeep(gap, rows);
+                failures = 0;
+            } catch {
+                gap.failed = true;
+                if (++failures >= 3) {
+                    rows.forEach((r) => { if (r.kind === "more") r.failed = true; });
+                    return;
+                }
+            }
+            if (isCurrent()) onChange();
+        }
     }
 
     async function srLoadMore(gap, rows) {
         const ids = gap.ids.splice(0, 100);
-        const url = `/api/morechildren.json?api_type=json&raw_json=1&limit_children=false&link_id=t3_${srPostId()}`
-            + `&children=${ids.join(",")}`;
-        const res = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
-        if (!res.ok) { gap.ids.unshift(...ids); throw new Error(`more ${res.status}`); }
-        const things = (await res.json())?.json?.data?.things || [];
-        // They come back flat; put them back in thread order under the gap's parent
-        const byParent = new Map();
-        for (const t of things) {
-            const parent = t.data?.parent_id;
-            if (!byParent.has(parent)) byParent.set(parent, []);
-            byParent.get(parent).push(t);
+        let things;
+        try {
+            const data = await srJson(`/api/morechildren.json?api_type=json&raw_json=1&limit_children=false&link_id=t3_${srPostId()}`
+                + `&children=${ids.join(",")}`);
+            things = data?.json?.data?.things || [];
+        } catch (error) {
+            gap.ids.unshift(...ids);
+            throw error;
         }
-        const found = [];
-        const walk = (parent, depth) => {
-            for (const t of byParent.get(parent) || []) {
-                if (t.kind === "t1") { found.push(srCommentRow(t.data, depth)); walk(t.data.name, depth + 1); }
-                else if (t.kind === "more") found.push(srMoreRow(t.data, depth));
-            }
-        };
-        walk(gap.parent, gap.depth);
-        const at = rows.indexOf(gap);
-        if (gap.ids.length) {
-            gap.count = Math.max(gap.ids.length, gap.count - ids.length);
-            rows.splice(at, 0, ...found);
-        } else {
-            rows.splice(at, 1, ...found);
+        srPlace(rows, gap, [...(gap.orphans || []), ...things]);
+        if (gap.ids.length) gap.count = Math.max(gap.ids.length, gap.count - ids.length);
+        else rows.splice(rows.indexOf(gap), 1);
+    }
+
+    // Comments that came back flat, each put under its parent: right before the gap when the parent is the
+    // gap's, else after the parent's replies so far. One whose parent hasn't come yet waits for the next batch.
+    function srPlace(rows, gap, things) {
+        const have = new Set(rows.filter((r) => r.kind === "c").map((r) => r.id));
+        const asked = new Set(gap.ids);
+        let pending = things.filter((t) => (t.kind === "t1" && !have.has(t.data?.name)) || (t.kind === "more" && srIsGap(t.data || {})));
+        for (let moved = true; pending.length && moved;) {
+            moved = false;
+            pending = pending.filter((t) => {
+                const d = t.data || {};
+                let at, depth;
+                if (d.parent_id === gap.parent) {
+                    at = rows.indexOf(gap);
+                    depth = gap.depth;
+                } else {
+                    const p = rows.findIndex((r) => r.kind === "c" && r.id === d.parent_id);
+                    if (p < 0) return true;
+                    depth = rows[p].depth + 1;
+                    at = p + 1;
+                    while (at < rows.length && rows[at].depth >= depth && rows[at] !== gap) at++;
+                }
+                moved = true;
+                if (t.kind === "t1") {
+                    rows.splice(at, 0, srCommentRow(d, depth));
+                    have.add(d.name);
+                } else {
+                    // Replies already asked for in this gap aren't asked for twice
+                    const ids = (d.children || []).filter((id) => !asked.has(id) && !have.has(`t1_${id}`));
+                    if (ids.length || (d.id === "_" && !(d.children || []).length)) rows.splice(at, 0, srMoreRow(d, depth, ids));
+                }
+                return false;
+            });
         }
+        gap.orphans = pending;
+    }
+
+    async function srLoadDeep(gap, rows) {
+        const parent = (gap.parent || "").replace(/^t1_/, "");
+        if (!/^[a-z0-9]+$/i.test(parent) || gap.parent?.startsWith("t3_")) {
+            rows.splice(rows.indexOf(gap), 1);
+            return;
+        }
+        const listing = await srJson(`/comments/${srPostId()}/_/${parent}.json?limit=500&depth=12&raw_json=1`);
+        const top = listing?.[1]?.data?.children?.[0];
+        const have = new Set(rows.filter((r) => r.kind === "c").map((r) => r.id));
+        const found = srFlatten(top?.kind === "t1" ? top.data.replies?.data?.children : [], gap.depth, [])
+            .filter((r) => r.kind !== "c" || !have.has(r.id));
+        rows.splice(rows.indexOf(gap), 1, ...found);
+    }
+
+    // Keeps the comment at the top of the window where it is while rows above it come and go
+    function srHoldScroll(view, thread) {
+        const top = view.getBoundingClientRect().top;
+        let anchor = null;
+        for (const el of thread.children) {
+            if (el.hidden || !el.classList.contains("sr-c")) continue;
+            if (el.getBoundingClientRect().bottom > top) { anchor = el; break; }
+        }
+        if (!anchor || view.scrollTop < 1) return () => {};
+        const before = anchor.getBoundingClientRect().top;
+        return () => { if (anchor.isConnected) view.scrollTop += anchor.getBoundingClientRect().top - before; };
     }
 
     // A comment's markdown as plain elements: paragraphs, quotes, code blocks and links; line breaks kept
-    function srMarkdown(text) {
+    // Pictures and gifs put in a comment ("![img](id)") come as ids into the comment's media list; they show
+    // as an [image] / [gif] link that opens the picture in place. Emoji-like emotes are left out.
+    function srMarkdown(text, meta) {
         const out = document.createElement("div");
         out.className = "sr-text sr-md";
+        const embed = (ref, alt) => {
+            const parts = ref.split("|");
+            const m = meta?.[ref] || meta?.[parts.slice(0, 2).join("|")] || meta?.[parts.slice(0, 3).join("|")];
+            if (parts[0] === "emote" || m?.t === "emote" || m?.e === "Emote") return null;
+            const a = document.createElement("a");
+            const s = m?.s || {};
+            const src = s.mp4 || s.gif || s.u || (/^https?:/.test(ref) ? ref : "");
+            if (!src) return null;
+            a.href = src;
+            a.textContent = s.mp4 || s.gif || parts[0] === "giphy" ? "[gif]" : `[${alt && alt !== "img" ? alt : "image"}]`;
+            srMarkMedia(a, [s.mp4 ? { kind: "video", src: s.mp4, loop: true } : srMediaFromUrl(src) || { kind: "image", src }]);
+            return a;
+        };
         const inline = (el, s) => {
-            const re = /\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)|(https?:\/\/[^\s<>()]+)/g;
+            const re = /!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\((https?:\/\/[^)\s]+|\/[^)\s]*)\)|(https?:\/\/[^\s<>()]+)/g;
             let last = 0, m;
             // Bold, strike and single-star emphasis marks go; a backslash-escaped mark stays, as itself
             const plain = (t) => t
@@ -901,11 +1175,16 @@
                 .replace(/\u0000(\d+)\u0001/g, (_, n) => String.fromCharCode(Number(n)));
             while ((m = re.exec(s))) {
                 el.append(plain(s.slice(last, m.index)));
-                const a = document.createElement("a");
-                a.href = m[2] || m[3];
-                a.textContent = m[1] ? plain(m[1]) : m[3];
-                el.append(a);
                 last = re.lastIndex;
+                if (m[2]) {
+                    const a = embed(m[2], m[1]);
+                    if (a) el.append(a);
+                    continue;
+                }
+                const a = document.createElement("a");
+                a.href = m[4] || m[5];
+                a.textContent = m[3] ? plain(m[3]) : m[5];
+                el.append(a);
             }
             el.append(plain(s.slice(last)));
         };
@@ -925,6 +1204,7 @@
             }
             out.append(el);
         }
+        srMarkMediaLinks(out);
         return out;
     }
 
@@ -1219,6 +1499,8 @@
                 link.href = href;
                 link.textContent = /^(i\.redd\.it|i\.imgur\.com)$/.test(domain) || get("post-type") === "image" ? `[image] ${domain}`
                     : get("post-type") === "video" ? `[video] ${domain}` : `-> ${domain}`;
+                const media = srMediaFromUrl(href);
+                if (media) srMarkMedia(link, [media]);
                 top.append(link);
             }
             const body = post.querySelector('[slot="text-body"] .md, [slot="text-body"]');
@@ -1226,45 +1508,73 @@
             top.dataset.author = get("author");
         }
 
-        // The whole thread, from Reddit's JSON. Until it arrives, "loading"; if it can't be had, the comments
-        // Reddit's own page has loaded, as before.
+        // The whole thread, from Reddit's JSON, filled in behind the scenes until every reply is there. Until
+        // it arrives, "loading"; if it can't be had, the comments Reddit's own page has loaded.
         const thread = view.querySelector(".sr-thread");
+        const end = view.querySelector(".sr-end");
         const path = window.location.pathname;
         if (terminalPost.jsonFor !== path) {
             terminalPost.jsonFor = path;
             terminalPost.json = "loading";
             terminalPost.version = 0;
+            terminalPost.cache = new Map();
+            terminalPost.filling = false;
             srLoadThread(path)
-                .then((rows) => { if (terminalPost.jsonFor === path) { terminalPost.json = rows; scheduleUpdate(); } })
+                .then((loaded) => { if (terminalPost.jsonFor === path) { terminalPost.json = loaded; fill(); scheduleUpdate(); } })
                 .catch(() => { if (terminalPost.jsonFor === path) { terminalPost.json = "failed"; scheduleUpdate(); } });
         }
         if (terminalPost.json === "loading") {
-            view.querySelector(".sr-end").textContent = "-- loading comments --";
+            srSpinner(end, "loading comments");
             return "working";
         }
-        if (Array.isArray(terminalPost.json)) {
-            const rows = terminalPost.json;
-            const key = `json:${terminalPost.version}:${rows.length}`;
+        if (terminalPost.json?.rows) {
+            const { rows, post: data } = terminalPost.json;
+            // The post's pictures or video, from Reddit's data, behind its [image] / [video] / [gallery] link
+            if (data && !top.dataset.media) {
+                top.dataset.media = "1";
+                const items = srPostMedia(data);
+                let link = top.querySelector(":scope > .sr-link");
+                if (items.length && !link) {
+                    link = document.createElement("a");
+                    link.className = "sr-link";
+                    link.href = items[0].src || data.url || "#";
+                    top.querySelector(":scope > .sr-meta")?.after(link);
+                }
+                if (items.length) srMarkMedia(link, items);
+                if (link?.srMedia) {
+                    const domain = data.crosspost_parent_list?.[0]?.domain || data.domain || "";
+                    link.textContent = items.length > 1 ? `[gallery · ${items.length}]` : `[${items[0].kind}] ${domain}`;
+                }
+            }
+            const key = `json:${terminalPost.version}:${rows.length}:${terminalPost.filling}`;
             if (thread.dataset.key !== key) {
                 thread.dataset.key = key;
-                const folded = new Set([...thread.querySelectorAll(".sr-c.sr-folded")].map((c) => c.dataset.id));
-                const selected = thread.querySelector(".sr-sel")?.dataset.id;
+                const hold = srHoldScroll(view, thread);
                 const op = top.dataset.author;
-                thread.replaceChildren(...rows.map((r) => r.kind === "c" ? jsonCommentRow(r, op, folded.has(r.id)) : jsonMoreRow(r, rows)));
+                // Comments already drawn are kept as they are (folded, selected, a picture open), new ones added
+                const cache = terminalPost.cache;
+                thread.replaceChildren(...rows.map((r) => {
+                    if (r.kind !== "c") return jsonMoreRow(r);
+                    if (!cache.has(r.id)) cache.set(r.id, jsonCommentRow(r, op));
+                    return cache.get(r.id);
+                }));
                 refold();
-                const again = selected && thread.querySelector(`.sr-c[data-id="${selected}"]`);
-                if (again) again.classList.add("sr-sel");
+                hold();
             }
             const shown = rows.filter((r) => r.kind === "c").length;
-            const waiting = rows.filter((r) => r.kind === "more").reduce((n, r) => n + (r.ids.length ? Math.max(r.count, r.ids.length) : 0), 0);
-            view.querySelector(".sr-end").textContent = waiting
-                ? `-- ${shown} comment${shown === 1 ? "" : "s"}; tap [load more] in the thread for the rest --`
-                : `-- ${shown} comment${shown === 1 ? "" : "s"} --`;
+            const waiting = rows.filter((r) => r.kind === "more").reduce((n, r) => n + Math.max(r.count, r.ids.length, 1), 0);
+            const many = (n) => `${n} comment${n === 1 ? "" : "s"}`;
+            if (terminalPost.filling && waiting) srSpinner(end, `${many(shown)}; loading the rest`);
+            else {
+                srSpinner(end, null);
+                end.textContent = waiting ? `-- ${many(shown)}; some replies wouldn't load, [try again] in the thread --` : `-- ${many(shown)} --`;
+            }
             return "working";
         }
 
         // The comments loaded so far, in thread order, redrawn when more arrive (folds kept)
         // Comments and Reddit's "N more replies" markers together, in page order, which is thread order
+        srSpinner(end, null);
         const items = [...document.querySelectorAll("shreddit-comment[thingid], faceplate-partial[src*='more-comments']")]
             .filter((x) => !x.closest("#sr-term"));
         const comments = items.filter((x) => x.matches("shreddit-comment"));
@@ -1288,7 +1598,7 @@
         const total = Number(post?.getAttribute("comment-count")) || 0;
         view.querySelector(".sr-end").textContent = comments.length >= total || !total
             ? `-- ${comments.length} comment${comments.length === 1 ? "" : "s"} --`
-            : `-- ${comments.length} of ${total} comments loaded; the rest on Reddit --`;
+            : `-- ${comments.length} of ${total} comments loaded so far --`;
 
         // Keep Reddit's page loading comments behind the scenes, as the feed does, for a little while
         if (comments.length < total) {
@@ -1326,10 +1636,25 @@
             return row;
         }
 
-        function jsonCommentRow(r, op, isFolded) {
+        // Fill in the thread's gaps, one at a time, redrawing as they come
+        function fill() {
+            const loaded = terminalPost.json;
+            if (terminalPost.filling || !loaded?.rows) return;
+            terminalPost.filling = true;
+            const current = () => terminalPost.json === loaded && terminalPost.jsonFor === window.location.pathname;
+            srFillThread(loaded.rows, current, () => { terminalPost.version += 1; scheduleUpdate(); })
+                .finally(() => {
+                    if (terminalPost.json !== loaded) return;
+                    terminalPost.filling = false;
+                    terminalPost.version += 1;
+                    scheduleUpdate();
+                });
+        }
+
+        function jsonCommentRow(r, op) {
             const depth = Math.min(r.depth, 12);
             const row = document.createElement("section");
-            row.className = `sr-c${isFolded ? " sr-folded" : ""}`;
+            row.className = "sr-c";
             row.dataset.id = r.id;
             row.dataset.depth = String(depth);
             row.style.setProperty("--depth", depth);
@@ -1342,45 +1667,43 @@
             fold.className = "sr-fold";
             meta.prepend(fold);
             meta.addEventListener("click", () => toggle(row));
-            row.append(meta, srMarkdown(r.body));
+            row.append(meta, srMarkdown(r.body, r.media));
             row.addEventListener("mouseenter", () => select(row));
             return row;
         }
 
-        // Replies not loaded yet: a button that loads them here. A thread too deep for Reddit to send in one
-        // go ("continue this thread") is a link to that part of it.
-        function jsonMoreRow(r, rows) {
+        // Replies still on their way: a dim line while the thread fills in; one that wouldn't load is a button
+        // to try again here.
+        function jsonMoreRow(r) {
             const depth = Math.min(r.depth, 12);
             const row = document.createElement("div");
             row.className = "sr-more";
             row.dataset.depth = String(depth);
             row.style.setProperty("--depth", depth);
-            if (r.ids.length) {
-                const button = document.createElement("button");
-                button.type = "button";
-                button.className = "sr-load";
-                const n = Math.max(r.count, r.ids.length);
-                const what = depth === 0 ? `comment${n === 1 ? "" : "s"}` : `repl${n === 1 ? "y" : "ies"}`;
-                button.textContent = `[load ${n} more ${what}]`;
-                button.addEventListener("click", () => {
-                    button.textContent = "[loading…]";
-                    button.disabled = true;
-                    srLoadMore(r, rows)
-                        .then(() => { terminalPost.version += 1; scheduleUpdate(); })
-                        .catch(() => { button.textContent = "[couldn't load these; try again]"; button.disabled = false; });
-                });
-                row.append(button);
-            } else {
-                const a = document.createElement("a");
-                const base = window.location.pathname.replace(/\/+$/, "").split("/").slice(0, 6).join("/");
-                a.href = `${base}/${(r.parent || "").replace(/^t1_/, "")}/`;
-                a.textContent = "[continue this thread]";
-                row.append(a);
+            const n = r.ids.length ? Math.max(r.count, r.ids.length) : 0;
+            const what = n ? `${n} more ${depth === 0 ? `comment${n === 1 ? "" : "s"}` : `repl${n === 1 ? "y" : "ies"}`}` : "the rest of this thread";
+            if (terminalPost.filling && !r.failed) {
+                const note = document.createElement("span");
+                note.className = "sr-meta";
+                note.textContent = `[loading ${what}…]`;
+                row.append(note);
+                return row;
             }
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "sr-load";
+            button.textContent = r.failed ? `[couldn't load ${what}; try again]` : `[load ${what}]`;
+            button.addEventListener("click", () => {
+                terminalPost.json?.rows?.forEach((x) => { if (x.kind === "more") x.failed = false; });
+                fill();
+                scheduleUpdate();
+            });
+            row.append(button);
             return row;
         }
 
-        // Replies Reddit hasn't loaded: a link to that part of the thread on Reddit, where they are
+        // Replies Reddit's page hasn't loaded: its "more replies" button pressed behind the scenes, once, so
+        // they load into the page and show up here; a button here presses it again.
         function moreRow(partial) {
             const owner = partial.parentElement?.closest("shreddit-comment");
             const depth = owner ? Math.min((Number(owner.getAttribute("depth")) || 0) + 1, 12) : 0;
@@ -1388,11 +1711,18 @@
             row.className = "sr-more";
             row.dataset.depth = String(depth);
             row.style.setProperty("--depth", depth);
-            const a = document.createElement("a");
-            a.href = owner?.getAttribute("permalink") || post?.getAttribute("permalink") || "#";
+            const press = () => partial.querySelector("button")?.click();
+            if (!partial.dataset.srPressed) {
+                partial.dataset.srPressed = "1";
+                setTimeout(press, 0);
+            }
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "sr-load";
             const count = partial.textContent.match(/(\d[\d,]*)\s+more\s+(repl|comment)/i);
-            a.textContent = count ? `[${count[1]} more ${count[2].toLowerCase() === "repl" ? "replies" : "comments"} on Reddit]` : "[more replies on Reddit]";
-            row.append(a);
+            button.textContent = count ? `[load ${count[1]} more ${count[2].toLowerCase() === "repl" ? "replies" : "comments"}]` : "[load more replies]";
+            button.addEventListener("click", () => { button.textContent = "[loading…]"; press(); });
+            row.append(button);
             return row;
         }
 
@@ -1440,12 +1770,14 @@
     // Clicks on the list's links never reach Reddit, which would open them in place under the list. A plain
     // click is followed here, a full page load; with a modifier key or the middle button, the browser opens
     // the new tab as usual.
+    // A link to a picture or video opens it in place instead.
     window.addEventListener("click", (event) => {
         const link = event.target.closest?.("#sr-term a[href]");
         if (!link) return;
         event.stopImmediatePropagation();
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
+        if (link.srMedia) { srToggleMedia(link); return; }
         window.location.assign(link.href);
     }, true);
     window.addEventListener("auxclick", (event) => {

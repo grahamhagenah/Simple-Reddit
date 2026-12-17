@@ -15,8 +15,10 @@ A userscript that makes Reddit less addictive:
 - A subreddit's feed as a plain terminal-style list in grays: score, title, and a dim line of who, when and how
   many comments. No images or buttons; j/k move and Enter opens. It stops after 25 posts
 - A post and its comments the same way: the post's text, then the thread indented by depth with thin guides.
-  Click a comment's dim line (or j/k and Enter) to fold its replies; replies Reddit hasn't loaded link to
-  that part of the thread. Reading only: "open on Reddit" shows Reddit's own page for voting or replying,
+  Click a comment's dim line (or j/k and Enter) to fold its replies. The whole thread loads here, every
+  "more replies" and "continue this thread" filled in behind the scenes. A post's [image], [video] or
+  [gallery] link, and any picture in a comment, opens right there on click and closes on a second click.
+  Reading only: "open on Reddit" shows Reddit's own page for voting or replying,
   and "[ plain ]" comes back
 - If Reddit changes its page so the plain view can't find any posts (or a post page has no post) within 5
   seconds, it steps aside for Reddit's own page with a small note, and the home page says the plain view
