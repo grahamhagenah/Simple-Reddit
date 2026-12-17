@@ -1,17 +1,17 @@
 // ==UserScript==
 // @name         Simple Reddit (Philosophical Minimalism with Linked Authors + User Pages)
 // @namespace    http://tampermonkey.net/
-// @version      5.17
+// @version      5.18
 // @updateURL    https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
 // @downloadURL  https://raw.githubusercontent.com/grahamhagenah/simple-reddit/main/simple-reddit.user.js
-// @description  Reddit's feeds and search open only from reddit.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
+// @description  Reddit's feeds and search open only from start.grahamhagenah.com; compact title-only feeds; muted images, capped feeds, session timer; tracks Reddit time for the calendar there
 // @match        https://www.reddit.com/*
 // @match        https://reddit.com/*
 // @match        https://old.reddit.com/*
 // @match        https://new.reddit.com/*
 // @match        https://np.reddit.com/*
 // @match        https://sh.reddit.com/*
-// @match        https://reddit.grahamhagenah.com/*
+// @match        https://start.grahamhagenah.com/*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @run-at       document-start
@@ -24,7 +24,7 @@
     // SETTINGS: tweak these
     // =====================================================================
     const CONFIG = {
-        homeUrl: "https://reddit.grahamhagenah.com/", // where Reddit's homepage, Popular and All send you
+        homeUrl: "https://start.grahamhagenah.com/", // where Reddit's homepage, Popular and All send you
         imageSaturation: 0.2,     // 0 = full grayscale, 1 = normal color
         maxPostsPerFeed: 25,      // stop the feed after this many posts (0 = no limit)
         sessionLimitMinutes: 20,  // show a "time's up" screen after this long (0 = off)

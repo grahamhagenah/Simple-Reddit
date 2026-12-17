@@ -2,8 +2,8 @@
 
 A userscript that makes Reddit less addictive:
 
-- Reddit's homepage, Popular and All send you to [reddit.grahamhagenah.com](https://reddit.grahamhagenah.com)
-  ([its repo](https://github.com/grahamhagenah/reddit-home)), and its search bar is the only way into a
+- Reddit's homepage, Popular and All send you to [start.grahamhagenah.com](https://start.grahamhagenah.com)
+  ([its repo](https://github.com/grahamhagenah/start-page)), and its search bar is the only way into a
   subreddit or a Reddit search. Typing `reddit.com/r/news`, picking it from history or following a link to
   it lands you there with an empty search bar; you type `news` yourself. The home page tells this script
   where its search is about to go, through the script's own storage, and that one subreddit or search is
